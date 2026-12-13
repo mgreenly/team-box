@@ -9,7 +9,7 @@ Every script here takes `--profile NAME`, plus `--region NAME` if the profile na
 - **The new user's username**: lowercase letters, digits and dashes, starting with a letter.
 - **Their SSH public key.** The new user makes it on their own computer ([getting-ready.md](getting-ready.md), "An SSH key") and sends the admin the public line, the contents of their `.pub` file. Save it to a file, or pass the line itself in quotes.
 - **Whether they are an admin.** An admin can do anything on the box, including reading everyone's files. Default: no.
-- **A space limit**, such as `20G`, or `none`. Default: the limit chosen at setup, which is none unless one was given.
+- **A space limit**, such as `20G`. If the admin names none, leave `--quota` out: the user gets the limit chosen at setup, which is no limit unless one was given then. `--quota none` gives no limit even when setup chose one.
 
 ## 2. Add them
 
@@ -21,7 +21,7 @@ Add `--admin` for admin rights and `--quota 20G` for a limit.
 
 ## 3. Report
 
-Give the admin the `ssh` line it prints, to pass on to the new user.
+Give the admin the `ssh` line it prints, to pass on to the new user. If the new user keeps their key outside `~/.ssh/`, they add `-i` and the path of its private half.
 
 The new user's home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. A guide for looking after their own home, written for whichever AI agent they use, is already in their home at `~/.agents/skills/team-box`.
 

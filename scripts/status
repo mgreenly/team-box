@@ -19,7 +19,11 @@ load_settings
 machine=$(stack_status "$MACHINE_STACK")
 say "Deployment:  $DEPLOYMENT (account $ACCOUNT, region $REGION)"
 say "Address:     $ADDRESS"
-[ -z "$SET_domain" ] || say "Name:        $SET_domain"
+if [ -n "$SET_domain" ] && [ -n "$SET_hosted_zone" ]; then
+  say "Name:        $SET_domain"
+elif [ -n "$SET_domain" ]; then
+  say "Name:        $SET_domain, which this deployment does not manage; it works once an A record points it at $ADDRESS"
+fi
 say "Set up with: version $SET_version of this repo"
 case $machine in
   CREATE_COMPLETE)

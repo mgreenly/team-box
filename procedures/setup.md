@@ -15,7 +15,7 @@ Required:
 - **The AWS profile name.**
 - **The region**, only if the profile names none.
 - **The first admin's username** on the box: lowercase letters, digits and dashes, starting with a letter. Usually their own short name.
-- **The first admin's SSH public key**: the path of their `.pub` file, usually `~/.ssh/id_ed25519.pub`.
+- **The first admin's SSH public key**: the path of their `.pub` file, usually `~/.ssh/id_ed25519.pub`. If it is anywhere other than `~/.ssh/`, the private half, the same path without `.pub`, is not where SSH looks by itself: add `--ssh-key` with that path to this and every other script, or they cannot sign in to the box.
 
 Optional. Mention each once, with its default, and take the default unless the admin wants otherwise:
 
@@ -34,7 +34,7 @@ Optional. Mention each once, with its default, and take the default unless the a
 scripts/check-profile --profile NAME
 ```
 
-Add `--region NAME` if the profile names none, and `--dns` if a domain was given.
+Add `--region NAME` if the profile names none. If a domain was given, add `--dns`: it then also checks that the profile may look up DNS zones and create a record. It does not look at the domain itself; step 4 does.
 
 Show the admin the account number and region it prints, and have them agree that this is where the box should be built. Do not go on without their agreement.
 
@@ -67,9 +67,9 @@ It creates everything, waits until the box has set itself up and taken its first
 When it ends with "The box is up", give the admin, exactly as printed:
 
 - **The address**, and the name if there is one.
-- **How to connect**: the `ssh` line.
+- **How to connect**: the `ssh` line. It uses the name only when the DNS record was created; otherwise it uses the address, which always works.
 - **The backup password.** It is printed this once. Tell the admin to store it somewhere safe, such as a password manager. It opens the backups without the box. A copy stays in the AWS account, in Secrets Manager, so losing it is not fatal while they can sign in to the account.
-- If the plan said no DNS record would be created: the address to point the name at. They create an A record for the name, with that address, wherever the domain is managed.
+- If the plan said no DNS record would be created: the address to point the name at. They create an A record for the name, with that address, wherever the domain is managed. The name works only after they do, and only if the domain is one they really own.
 
 Then have the admin connect once with the `ssh` line to see that it works. The first time, SSH asks whether to trust the box; answering yes is right.
 

@@ -77,4 +77,6 @@ ssh-keygen -t ed25519
 
 Press Enter to accept where it is saved. A passphrase is optional; it protects the key if the computer is stolen. The public key is then `~/.ssh/id_ed25519.pub`.
 
+If the key is kept anywhere other than `~/.ssh/`, SSH does not find it by itself. Every script then needs `--ssh-key` with the path of the private half, and the person adds `-i` with that path when they connect.
+
 Every user of the box needs their own key, made on their own computer in the same way. They send the admin the public line: the contents of the `.pub` file. Never accept or send a file without `.pub`: that is the private half.

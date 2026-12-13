@@ -32,6 +32,8 @@ Then ask the admin to type the name of the deployment. Pass exactly what they ty
 scripts/teardown --profile NAME --everything --confirm WHAT-THE-ADMIN-TYPED
 ```
 
+No last backup is taken, since the backups are destroyed too, and the box does not have to be reachable or working.
+
 It ends by looking through the account for anything still tagged with the deployment's name, and prints "Nothing tagged ... remains" when the account is clean. Show the admin that line.
 
 If it lists things that remain, run the same command again. AWS sometimes needs a second pass. If they still remain, each line names one thing for the admin to remove in the AWS console.

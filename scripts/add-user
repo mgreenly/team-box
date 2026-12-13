@@ -48,5 +48,5 @@ box_sudo "team-box-add-user $(quoted ${options[@]+"${options[@]}"} "$user" "$key
   die "The box did not add '$user'. Its reason is above."
 
 say ""
-say "'$user' can now connect with: ssh $user@${SET_domain:-$ADDRESS}"
+say "'$user' can now connect with: $(connect_line "$user")"
 say "Their home is covered by snapshots and backups from the next hourly run."

@@ -244,6 +244,14 @@ box_sudo() {
   box_ssh "$as" "sudo $*"
 }
 
+# What to type after "ssh" to reach the box as a user: the name when this
+# deployment owns its DNS record, the address otherwise.
+connect_line() {
+  local host=$ADDRESS
+  if [ -n "${SET_domain:-}" ] && [ -n "${SET_hosted_zone:-}" ]; then host=$SET_domain; fi
+  echo "ssh $1@$host"
+}
+
 # Stop unless the machine exists and an admin can get in.
 need_box() {
   local as=${OPT_as:-$SET_admin_user}

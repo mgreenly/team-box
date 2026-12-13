@@ -191,8 +191,9 @@ if [ -n "$zone_id" ]; then
   say "  Name:     $domain (the DNS record was created; it can take a few minutes to be seen everywhere)"
 elif [ -n "$domain" ]; then
   say "  Name:     not set. Where $domain is managed, create an A record pointing at $ADDRESS."
+  say "            Until then the box is reached by its address."
 fi
-say "  Connect:  ssh $admin_user@${domain:-$ADDRESS}"
+say "  Connect:  $(connect_line "$admin_user")${OPT_ssh_key:+ -i $OPT_ssh_key}"
 say ""
 say "The backup password, shown this once. It opens the backups without the box."
 say "It is also kept in the account, in Secrets Manager, as team-box/$DEPLOYMENT/backup-password."
@@ -201,7 +202,11 @@ say "  $(aws_ secretsmanager get-secret-value --secret-id "team-box/$DEPLOYMENT/
 say ""
 
 if [ "$checked" = yes ]; then
+  say "I signed in and checked it. Snapshots and backups, by user:"
+  say ""
   cat "$WORK/status"
+  say ""
+  say "Every home has its first snapshot and backup."
 else
   die "The box reported itself ready, but I could not sign in as '$admin_user' from this computer. SSH said: $(tail -n 1 "$WORK/ssh-error")" \
     "The box is built and stays up. Check this computer holds the private half of the key you gave (use --ssh-key FILE with the other scripts when it is in an unusual place), and that this computer's address is inside $ssh_range. Then follow procedures/status.md."

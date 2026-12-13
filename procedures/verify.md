@@ -6,7 +6,7 @@ Run it after setup, and again whenever the admin wants proof.
 
 ## Tell the admin first
 
-The third proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, but local snapshots start again from empty, and programs people left running are stopped.
+The third proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
 
 On a box people are using, agree on a time, or leave the third proof out with `--skip-rebuild`. The first two proofs disturb nobody.
 
@@ -35,5 +35,5 @@ It ends by removing the test user, `tbverify`, with its home, snapshots and back
 Every check prints `pass` or `FAIL`. Tell the admin the result of each of the three proofs.
 
 - **"Verified: every check passed."** The box does what it promises.
-- **Any FAIL:** tell the admin which, word for word. Do not rely on the backups until it is understood. Keep the output.
+- **Any FAIL:** tell the admin which, word for word. Do not rely on the backups until it is understood. Give the admin the whole output to keep; do not save it in this checkout.
 - **The rebuild itself failed:** the message says so and what to do. The backups are untouched; follow [restore-box.md](restore-box.md).
