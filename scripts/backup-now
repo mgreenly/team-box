@@ -7,7 +7,7 @@
 
 usage() {
   cat <<TXT
-usage: scripts/backup-now --profile NAME [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE]
+usage: scripts/backup-now [--profile NAME] [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE]
 TXT
   exit 2
 }

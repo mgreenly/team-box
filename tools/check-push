@@ -51,6 +51,12 @@ look "an IP address that is not a documentation or fixed one" \
   '(0\.0\.0\.0|10\.77\.0\.0|169\.254\.169\.254|203\.0\.113\.[0-9]+|127\.0\.0\.1)'
 look "an email address" '[A-Za-z0-9._+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' '(@example\.(com|org|net)|noreply@anthropic\.com)'
 
+echo "== files"
+if git log --format= --name-only HEAD | grep -qE '(^|/)\.team-box\.local'; then
+  echo "-- .team-box.local was committed; it names the profile, region and deployment, and must stay on this computer"
+  found=1
+fi
+
 if [ -n "$words" ]; then
   echo "== private words"
   [ -f "$words" ] || { echo "no such file: $words" >&2; exit 1; }

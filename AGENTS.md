@@ -24,7 +24,7 @@ How to work:
 - **Run the scripts; do not improvise.** Never create, change or delete anything in AWS or on the box by hand, and never edit the scripts or templates to get past a problem. The same answers must give the same box.
 - **Ask before anything is built or destroyed.** The procedures say where. Show what a script printed, and wait for the admin's go-ahead.
 - **When a script stops**, it prints a "Problem" and a "What to do". Tell the admin both in plain words, then do what it says.
-- **Write nothing about a deployment into this checkout**: no names, addresses, passwords or notes. Everything a deployment needs is in the AWS account.
+- **Write nothing about a deployment into this checkout**: no addresses, passwords or notes. Everything a deployment needs is in the AWS account. The one exception is `.team-box.local`, which the scripts write themselves: it holds the profile, region and deployment name, so later sessions can leave those options out. Never write it by hand.
 - **The backup password is shown once**, at the end of setup. Pass it to the admin and do not store it anywhere.
 
 What the admin's computer needs: `bash`, `git`, `ssh` and AWS CLI version 2. Linux, macOS, or Windows inside WSL.
@@ -59,7 +59,8 @@ On the box: the data volume is mounted at `/data`, with the `home` subvolume mou
 
 - **The repo is public, and nothing sensitive or personal goes in it**: no account ids, profile names, real domains, addresses, usernames, keys, passwords or machine names, in files, examples, tests or commit messages. Examples use made-up names. *Why:* an admin must be able to clone it with no account or invitation, so everyone can read all of it, history included.
 - **Before every push, the whole history to be pushed is checked for sensitive content**, with `tools/check-push`. A finding stops the push until the history is clean. *Why:* a pushed commit cannot be taken back.
-- **The repo holds no state.** Nothing about a deployment is written into the checkout. *Why:* a fresh clone and an AWS profile must be enough to operate or restore any deployment, by anyone with access to the account.
+- **The repo holds no state.** Nothing about a deployment is written into the checkout beyond how to reach it (the next rule). *Why:* a fresh clone and an AWS profile must be enough to operate or restore any deployment, by anyone with access to the account.
+- **The checkout remembers how to reach one deployment, and nothing about it.** Once a script finds a deployment, it writes the profile, region and deployment name to `.team-box.local`, which git ignores; later scripts use them for options left out, and options given win. Destroying everything of that deployment removes the file. *Why:* a later session should not have to ask again for what it needs to reach the account. Those three are enough: everything else is read from the account, and an SSH key kept outside `~/.ssh/` belongs in the admin's own `~/.ssh/config`.
 - **Scripts and templates do the work; no procedure has the agent improvise infrastructure.** *Why:* the same inputs must give the same box, every time, for an admin who cannot check the result themselves.
 - **Every failure says in plain words what to do next.** Scripts stop through `die` with a problem and a next step. *Why:* the admin may be only minimally technical, and neither message alone is enough for them.
 - **AWS resources are created with CloudFormation, and scripts are bash with the AWS CLI.** *Why:* CloudFormation keeps its state in the account, not the checkout, and bash with the CLI needs nothing else installed. The scripts stay within what macOS's old bash can run.

@@ -6,16 +6,16 @@
 
 usage() {
   cat <<EOF
-usage: scripts/setup --profile NAME --admin-user NAME --admin-key KEY [options] [--yes]
+usage: scripts/setup [--profile NAME] --admin-user NAME --admin-key KEY [options] [--yes]
 
 Required:
-  --profile NAME        the AWS profile on this computer
+  --profile NAME        the AWS profile on this computer, unless one is remembered
   --admin-user NAME     the first admin's username on the box
   --admin-key KEY       the first admin's SSH public key: the key text, or the path of a .pub file
 
 Optional:
-  --region NAME         the AWS region, when the profile sets none
-  --deployment NAME     a name for this box, default team-box; it labels and prefixes everything
+  --region NAME         the AWS region, when none is remembered and the profile sets none
+  --deployment NAME     a name for this box, default the remembered one, else team-box; it labels and prefixes everything
   --domain NAME         a domain name for the box, such as box.example.com
   --instance-type TYPE  the machine type, default t3.small
   --volume-size GB      the size of the data volume in GB, default 50

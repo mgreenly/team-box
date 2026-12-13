@@ -19,7 +19,7 @@ If `aws` is missing or older than version 2, install AWS CLI version 2 from AWS'
 
 ## 2. An AWS profile
 
-A profile is a name on this computer that stands for a way to sign in to one AWS account. Every script takes it as `--profile NAME`. The profile stays on this computer; it is never copied to the box.
+A profile is a name on this computer that stands for a way to sign in to one AWS account. Every script takes it as `--profile NAME`, until this checkout remembers it (see the last section). The profile stays on this computer; it is never copied to the box.
 
 List the profiles this computer already has:
 
@@ -77,6 +77,20 @@ ssh-keygen -t ed25519
 
 Press Enter to accept where it is saved. A passphrase is optional; it protects the key if the computer is stolen. The public key is then `~/.ssh/id_ed25519.pub`.
 
-If the key is kept anywhere other than `~/.ssh/`, SSH does not find it by itself. Every script then needs `--ssh-key` with the path of the private half, and the person adds `-i` with that path when they connect.
+If the key is kept anywhere other than `~/.ssh/`, SSH does not find it by itself. Until it is told, every script needs `--ssh-key` with the path of the private half, and the person adds `-i` with that path when they connect. To tell SSH once, the person adds an entry to `~/.ssh/config` on their own computer when the box is up, naming the box's address and, if it has one, its name, exactly as setup printed them:
+
+```
+Host 203.0.113.10 box.example.com
+  IdentityFile ~/keys/box_ed25519
+  IdentitiesOnly yes
+```
+
+`Host` must name the address itself: the scripts connect to the address, so a nickname would not apply to them. The person edits this file themselves; no script changes it.
 
 Every user of the box needs their own key, made on their own computer in the same way. They send the admin the public line: the contents of the `.pub` file. Never accept or send a file without `.pub`: that is the private half.
+
+## What this checkout remembers
+
+Once a script has found a deployment in the account, it writes the profile, the region and the deployment name into `.team-box.local` at the top of this checkout. Git ignores the file. Later scripts use what it holds for any of the three not given as an option, and each says what it is using, so `--profile`, `--region` and `--deployment` can be left out. Destroying everything of that deployment removes the file.
+
+It holds only those three: everything else is read from the account. Giving another `--profile` ignores the file for that run; giving `--region` or `--deployment` overrides that one value. A run that finds a deployment remembers it in place of the last one. A fresh clone has no file, and every script works as before with the options.

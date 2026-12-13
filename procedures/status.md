@@ -6,7 +6,7 @@ Shows how a deployment is doing. Changes nothing.
 scripts/status --profile NAME
 ```
 
-Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. If the profile does not work, see [getting-ready.md](getting-ready.md).
+Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. If the profile does not work, see [getting-ready.md](getting-ready.md). `--profile`, `--region` and `--deployment` can be left out once this checkout remembers them: see [getting-ready.md](getting-ready.md#what-this-checkout-remembers).
 
 ## What it shows
 

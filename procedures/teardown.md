@@ -2,7 +2,7 @@
 
 Destroys the machine, or everything. There are two levels, and the difference matters. Make sure the admin knows which one they are asking for.
 
-Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Level 1 connects to the box for the last backup, so add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. Level 2 does not connect to the box. If the profile does not work, see [getting-ready.md](getting-ready.md).
+Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Level 1 connects to the box for the last backup, so add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. Level 2 does not connect to the box. If the profile does not work, see [getting-ready.md](getting-ready.md). `--profile`, `--region` and `--deployment` can be left out once this checkout remembers them: see [getting-ready.md](getting-ready.md#what-this-checkout-remembers).
 
 ## Level 1: destroy the machine
 

@@ -23,7 +23,7 @@ If the profile does not work, see [getting-ready.md](getting-ready.md).
 scripts/verify --profile NAME --rebuild
 ```
 
-Add `--region NAME` if the profile names none, `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`.
+Add `--region NAME` if the profile names none, `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. `--profile`, `--region` and `--deployment` can be left out once this checkout remembers them: see [getting-ready.md](getting-ready.md#what-this-checkout-remembers).
 
 ## What it proves
 

@@ -4,7 +4,7 @@ Puts one user's whole home back to how it was at an earlier time, from the backu
 
 Use this when a home has to go back as a whole. For one file or folder from the last 8 weeks, the user can copy it out of their own snapshots, without the admin; the guide in their home explains how.
 
-Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`.
+Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. `--profile`, `--region` and `--deployment` can be left out once this checkout remembers them: see [getting-ready.md](getting-ready.md#what-this-checkout-remembers).
 
 ## What it does, and must be told to the admin first
 

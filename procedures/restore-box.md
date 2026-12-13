@@ -21,7 +21,7 @@ If the profile does not work, see [getting-ready.md](getting-ready.md).
 scripts/status --profile NAME
 ```
 
-Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`. Status connects to the box when the machine is running; add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. `scripts/restore-box` itself does not connect and does not take it.
+Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`. Status connects to the box when the machine is running; add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. `scripts/restore-box` itself does not connect and does not take it. `--profile`, `--region` and `--deployment` can be left out once this checkout remembers them: see [getting-ready.md](getting-ready.md#what-this-checkout-remembers).
 
 - "Machine: none": go on to step 2.
 - "Machine: running": the box exists. Do not restore over it. If it is broken beyond use, tell the admin that the way forward is to destroy the machine with [teardown.md](teardown.md), which first tries to take a last backup, and then come back here.

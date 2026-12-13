@@ -6,18 +6,18 @@
 
 usage() {
   cat <<TXT
-usage: scripts/restore-user --profile NAME --user NAME --list
-       scripts/restore-user --profile NAME --user NAME [--time TIME]
-       scripts/restore-user --profile NAME --user NAME --confirm
-       scripts/restore-user --profile NAME --user NAME --undo
+usage: scripts/restore-user [--profile NAME] --user NAME --list
+       scripts/restore-user [--profile NAME] --user NAME [--time TIME]
+       scripts/restore-user [--profile NAME] --user NAME --confirm
+       scripts/restore-user [--profile NAME] --user NAME --undo
 
   --list             show the backups to choose from
   --time TIME        restore to the latest backup at or before this time, in UTC,
                      written like 2026-01-31T14:30; default is the latest backup
   --confirm          delete the home that the restore kept aside
   --undo             put the kept home back, undoing the restore
-  --region NAME      the AWS region, when the profile sets none
-  --deployment NAME  which box, default team-box
+  --region NAME      the AWS region, when none is remembered and the profile sets none
+  --deployment NAME  which box, default the remembered one, else team-box
   --as NAME          the admin to connect as, default the first admin
   --ssh-key FILE     the private key to connect with, when it is not SSH's default
 TXT

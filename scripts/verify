@@ -7,7 +7,7 @@
 
 usage() {
   cat <<TXT
-usage: scripts/verify --profile NAME --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
+usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
   --rebuild        run all three proofs; the third destroys and rebuilds the machine
   --skip-rebuild   leave out the third proof

@@ -7,7 +7,7 @@
 
 usage() {
   cat <<TXT
-usage: scripts/restore-box --profile NAME [--region NAME] [--deployment NAME] [options]
+usage: scripts/restore-box [--profile NAME] [--region NAME] [--deployment NAME] [options]
 
   --admin-user NAME  also add this admin, for someone who had no account on the box
   --admin-key KEY    that admin's SSH public key: the key text, or the path of a .pub file

@@ -7,7 +7,7 @@
 
 usage() {
   cat <<TXT
-usage: scripts/check-profile --profile NAME [--region NAME] [--dns]
+usage: scripts/check-profile [--profile NAME] [--region NAME] [--dns]
 
   --dns   also check the permissions needed to create a DNS record
 TXT

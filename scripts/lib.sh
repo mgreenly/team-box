@@ -60,17 +60,63 @@ aws_() {
   return "$code"
 }
 
+# ------------------------------------------------------------------- memory
+#
+# The checkout remembers how to reach the last deployment worked with, and
+# nothing about it: the profile, the region and the deployment name, in a
+# git-ignored file. Everything else is read from the account. The file is a
+# convenience; options given on the command line win, and a fresh clone
+# without it works the same with options.
+
+MEMORY=$ROOT/.team-box.local
+
+# Read the file, when there is one, into MEM_profile, MEM_region, MEM_deployment.
+# It is parsed, never sourced, so it cannot run anything.
+recall() {
+  local key value
+  MEM_profile="" MEM_region="" MEM_deployment=""
+  [ -f "$MEMORY" ] || return 0
+  while IFS='=' read -r key value; do
+    case $key in
+      profile | region | deployment) printf -v "MEM_$key" '%s' "$value" ;;
+    esac
+  done < "$MEMORY"
+}
+
+# Remember the deployment now in use. Called once it is known to exist.
+remember() {
+  printf 'profile=%s\nregion=%s\ndeployment=%s\n' "$PROFILE" "$REGION" "$DEPLOYMENT" > "$MEMORY.new" &&
+    mv "$MEMORY.new" "$MEMORY"
+}
+
+# Forget the deployment now in use, when it is the one remembered.
+forget() {
+  recall
+  if [ "$MEM_profile" = "$PROFILE" ] && [ "$MEM_region" = "$REGION" ] && [ "$MEM_deployment" = "$DEPLOYMENT" ]; then
+    rm -f "$MEMORY"
+  fi
+}
+
 # Check the options every script takes, and confirm the profile works.
 # Sets PROFILE, REGION, DEPLOYMENT, BASE_STACK, MACHINE_STACK, ACCOUNT, CALLER.
+# Without --profile, or with the remembered one, what is remembered fills in
+# whatever the command line leaves out.
 begin() {
   command -v aws >/dev/null || die "The AWS command line tool is not installed on this computer." "Follow procedures/getting-ready.md, then come back."
-  PROFILE=${OPT_profile:-}
-  [ -n "$PROFILE" ] || die "No AWS profile was given." "Add --profile NAME. procedures/getting-ready.md explains how to get one."
+  recall
+  if [ -n "${OPT_profile:-}" ] && [ "$OPT_profile" != "$MEM_profile" ]; then
+    MEM_profile="" MEM_region="" MEM_deployment=""
+  fi
+  PROFILE=${OPT_profile:-$MEM_profile}
+  [ -n "$PROFILE" ] || die "No AWS profile was given, and none is remembered." "Add --profile NAME. procedures/getting-ready.md explains how to get one."
   aws configure list-profiles 2>/dev/null | grep -qxF "$PROFILE" ||
     die "This computer has no AWS profile named '$PROFILE'." "List the profiles with: aws configure list-profiles. procedures/getting-ready.md explains how to make one."
-  REGION=${OPT_region:-$(aws configure get region --profile "$PROFILE" 2>/dev/null || true)}
+  REGION=${OPT_region:-${MEM_region:-$(aws configure get region --profile "$PROFILE" 2>/dev/null || true)}}
   [ -n "$REGION" ] || die "The profile '$PROFILE' names no region, so I do not know where to work." "Add --region, such as --region us-east-1."
-  DEPLOYMENT=${OPT_deployment:-team-box}
+  DEPLOYMENT=${OPT_deployment:-${MEM_deployment:-team-box}}
+  if [ -n "$MEM_profile" ]; then
+    say "Using profile '$PROFILE', region $REGION, deployment '$DEPLOYMENT' (remembered in .team-box.local; options override it)."
+  fi
   [[ $DEPLOYMENT =~ ^[a-z][a-z0-9-]{1,30}$ ]] ||
     die "'$DEPLOYMENT' cannot be a deployment name." "Use 2 to 31 lowercase letters, digits and dashes, starting with a letter."
   BASE_STACK=$DEPLOYMENT-base
@@ -223,6 +269,7 @@ load_settings() {
   done <<< "$text"
   ADDRESS=$(stack_output "$BASE_STACK" Address)
   BUCKET=$(stack_output "$BASE_STACK" Bucket)
+  remember
 }
 
 # ------------------------------------------------------------------- the box
@@ -343,6 +390,7 @@ destroy_everything() {
     say "Removing the address, the network, the password, the settings and the rest..."
     delete_stack "$BASE_STACK"
   fi
+  forget
 }
 
 # List what in the account still carries the deployment's tag. Prints nothing

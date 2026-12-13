@@ -6,16 +6,16 @@
 
 usage() {
   cat <<TXT
-usage: scripts/teardown --profile NAME --machine [--no-final-backup] [options]
-       scripts/teardown --profile NAME --everything --confirm DEPLOYMENT-NAME [options]
+usage: scripts/teardown [--profile NAME] --machine [--no-final-backup] [options]
+       scripts/teardown [--profile NAME] --everything --confirm DEPLOYMENT-NAME [options]
 
   --machine          destroy the machine and its data volume; keep the backups, the
                      password, the settings, the address and the DNS record
   --no-final-backup  with --machine: do not take a last backup first
   --everything       destroy all of it, the backups included
   --confirm NAME     with --everything: the deployment's name, as typed by the admin
-  --region NAME      the AWS region, when the profile sets none
-  --deployment NAME  which box, default team-box
+  --region NAME      the AWS region, when none is remembered and the profile sets none
+  --deployment NAME  which box, default the remembered one, else team-box
   --as NAME          the admin to connect as, default the first admin
   --ssh-key FILE     the private key to connect with, when it is not SSH's default
 TXT
