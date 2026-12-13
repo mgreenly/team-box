@@ -6,13 +6,13 @@ Shows how a deployment is doing. Changes nothing.
 scripts/status --profile NAME
 ```
 
-Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`. If the profile does not work, see [getting-ready.md](getting-ready.md).
+Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. If the profile does not work, see [getting-ready.md](getting-ready.md).
 
 ## What it shows
 
 - The account, region and address, and the version of this repo that set the deployment up and that built the machine.
 - Whether the machine exists.
-- For every user: when their latest local snapshot and their latest backup to S3 were taken, in UTC. The line "(users and keys)" is the backup of what a rebuild needs to recreate the users.
+- For every user: when their latest local snapshot and their latest backup to S3 were taken, in UTC, not the admin's local time. The line "(users and keys)" is the backup of what a rebuild needs to recreate the users.
 
 Both run every hour. Anything older than two hours is marked OVERDUE.
 

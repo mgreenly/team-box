@@ -2,7 +2,7 @@
 
 Destroys the machine, or everything. There are two levels, and the difference matters. Make sure the admin knows which one they are asking for.
 
-Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. If the profile does not work, see [getting-ready.md](getting-ready.md).
+Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Level 1 connects to the box for the last backup, so add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. Level 2 does not connect to the box. If the profile does not work, see [getting-ready.md](getting-ready.md).
 
 ## Level 1: destroy the machine
 
@@ -35,5 +35,7 @@ scripts/teardown --profile NAME --everything --confirm WHAT-THE-ADMIN-TYPED
 No last backup is taken, since the backups are destroyed too, and the box does not have to be reachable or working.
 
 It ends by looking through the account for anything still tagged with the deployment's name, and prints "Nothing tagged ... remains" when the account is clean. Show the admin that line.
+
+Two things outside AWS are left for people to tidy. If the admin pointed a domain name at the box themselves, that record now points at an address that is no longer theirs; tell them to remove it. And each person's computer still remembers the box; it does no harm.
 
 If it lists things that remain, run the same command again. AWS sometimes needs a second pass. If they still remain, each line names one thing for the admin to remove in the AWS console.

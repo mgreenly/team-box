@@ -7,9 +7,10 @@
 
 usage() {
   cat <<TXT
-usage: scripts/verify --profile NAME [--region NAME] [--deployment NAME] [options]
+usage: scripts/verify --profile NAME --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
-  --skip-rebuild   leave out the third proof, which destroys and rebuilds the machine
+  --rebuild        run all three proofs; the third destroys and rebuilds the machine
+  --skip-rebuild   leave out the third proof
   --as NAME        the admin to connect as, default the first admin
   --ssh-key FILE   the private key to connect with, when it is not SSH's default
 
@@ -22,8 +23,12 @@ TXT
   exit 2
 }
 
-parse "profile region deployment as ssh-key" "skip-rebuild" "$@"
+parse "profile region deployment as ssh-key" "rebuild skip-rebuild" "$@"
 begin
+if [ "${OPT_rebuild:-}" = "${OPT_skip_rebuild:-}" ]; then
+  die "Say whether the third proof may run: it destroys the machine and rebuilds it from the backups." \
+    "Add --rebuild once the admin has agreed to that, or --skip-rebuild to run only the first two proofs. procedures/verify.md explains what to tell the admin."
+fi
 load_settings
 need_box
 
@@ -69,7 +74,7 @@ remove_tester() {
   box_sudo team-box-backup
 }
 
-say "Verifying '$DEPLOYMENT' at $ADDRESS."
+say "Verifying '$DEPLOYMENT' at $ADDRESS, with the test user '$tester'."
 say ""
 
 # ------------------------------------------------------------------ prepare

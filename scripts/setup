@@ -117,8 +117,9 @@ say "  - the first admin '$admin_user'"
 if [ -n "$zone_id" ]; then
   say "  - the DNS record $domain, in the zone $zone_name that this account holds"
 elif [ -n "$domain" ]; then
-  say "  - no DNS record: this account holds no zone for $domain."
-  say "    When the box is up you will be given its address to point $domain at."
+  say "  - no DNS record: this AWS account does not manage the domain $domain (it holds no zone for it)."
+  say "    The box will be reached by its address. To use the name, whoever manages the domain must"
+  say "    point it at that address themselves; this only works for a domain you own."
 fi
 say ""
 say "Rough cost each month, in US dollars:"
@@ -190,7 +191,7 @@ say "  Address:  $ADDRESS"
 if [ -n "$zone_id" ]; then
   say "  Name:     $domain (the DNS record was created; it can take a few minutes to be seen everywhere)"
 elif [ -n "$domain" ]; then
-  say "  Name:     not set. Where $domain is managed, create an A record pointing at $ADDRESS."
+  say "  Name:     not set. Whoever manages $domain must point it at $ADDRESS (an 'A record')."
   say "            Until then the box is reached by its address."
 fi
 say "  Connect:  $(connect_line "$admin_user")${OPT_ssh_key:+ -i $OPT_ssh_key}"

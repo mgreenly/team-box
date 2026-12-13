@@ -8,17 +8,22 @@ Run it after setup, and again whenever the admin wants proof.
 
 The third proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
 
-On a box people are using, agree on a time, or leave the third proof out with `--skip-rebuild`. The first two proofs disturb nobody.
+On a box people are using, agree on a time, or leave the third proof out. The first two proofs disturb nobody.
+
+The script makes the choice explicit. It runs only with one of:
+
+- `--rebuild`: all three proofs. Pass it only after the admin has agreed to the machine being destroyed and rebuilt.
+- `--skip-rebuild`: the first two proofs only.
 
 ## Run it
 
 If the profile does not work, see [getting-ready.md](getting-ready.md).
 
 ```sh
-scripts/verify --profile NAME
+scripts/verify --profile NAME --rebuild
 ```
 
-Add `--region NAME` if the profile names none, `--deployment NAME` if the box is not called `team-box`, and `--skip-rebuild` to leave out the third proof.
+Add `--region NAME` if the profile names none, `--deployment NAME` if the box is not called `team-box`, and `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`.
 
 ## What it proves
 
@@ -28,7 +33,9 @@ Add `--region NAME` if the profile names none, `--deployment NAME` if the box is
 
 Along the way it checks the safeguards: a user who is not root cannot reach the instance's credentials, the backup password, the box's own files, or anyone else's home or snapshots; folders that are left out of backups are absent from S3 and present in snapshots, and `.git` is in both; and a delete made with the box's own credentials leaves the earlier version in the bucket.
 
-It ends by removing the test user, `tbverify`, with its home, snapshots and backups.
+Every check is made with the test user, `tbverify`. It ends by removing that user, with its home, snapshots and backups.
+
+After a rebuild, run `scripts/status` with the same options. It lists every real user with a fresh snapshot and backup, which shows the admin that everyone's account and home came back, not only the test user's.
 
 ## Report
 

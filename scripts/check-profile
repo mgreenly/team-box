@@ -22,4 +22,8 @@ say "Region:     $REGION"
 say "Signed in:  ${CALLER##*:}"
 if [ "${OPT_dns:-}" = yes ]; then check_permissions dns; else check_permissions; fi
 say ""
-say "This profile has the permissions the build needs."
+if [ "${OPT_dns:-}" = yes ]; then
+  say "This profile has the permissions the build needs, including those to create a DNS record."
+else
+  say "This profile has the permissions the build needs."
+fi

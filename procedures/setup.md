@@ -1,6 +1,6 @@
 # Setup
 
-Stands up a new box. Takes about ten minutes, most of it waiting.
+Stands up a new box. The whole procedure takes about ten minutes, most of it waiting for the build in step 5.
 
 Follow the steps in order. Do not create or change anything in AWS by hand: the script does all of it, so the same answers always give the same box.
 
@@ -36,7 +36,7 @@ scripts/check-profile --profile NAME
 
 Add `--region NAME` if the profile names none. If a domain was given, add `--dns`: it then also checks that the profile may look up DNS zones and create a record. It does not look at the domain itself; step 4 does.
 
-Show the admin the account number and region it prints, and have them agree that this is where the box should be built. Do not go on without their agreement.
+Show the admin the account number and region it prints (the "Signed in" line is for you; it names the role the profile uses), and have them agree that this is where the box should be built. Do not go on without their agreement.
 
 If it reports missing permissions, stop. Tell the admin what it said: the profile cannot build the box, and they need one with administrator access, or need whoever runs the account to add the listed permissions.
 
@@ -48,7 +48,7 @@ Run setup without `--yes`. It creates nothing.
 scripts/setup --profile NAME --admin-user NAME --admin-key ~/.ssh/id_ed25519.pub
 ```
 
-Add the options the admin chose. Show the admin all of what it prints: what will be created, where, and the rough monthly cost. If a domain was given, the plan says whether the DNS record will be created, or whether the admin will have to point the name at the box themselves.
+Add the options the admin chose. Show the admin all of what it prints: what will be created, where, and the rough monthly cost. If a domain was given, the plan says whether the DNS record will be created. If it will not be, tell the admin plainly: this AWS account does not manage that domain, so the box will be reached by its address, and the name works only if they own the domain and have whoever manages it point it at the address. A made-up name cannot work.
 
 Ask for a go-ahead. Build only after the admin gives one.
 

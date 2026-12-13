@@ -2,7 +2,7 @@
 
 Gives one more person an account on the box. Takes a few seconds.
 
-Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. If the profile does not work, see [getting-ready.md](getting-ready.md).
+Every script here takes `--profile NAME`, plus `--region NAME` if the profile names none and `--deployment NAME` if the box is not called `team-box`. Add `--ssh-key FILE` when the admin's private SSH key is not in `~/.ssh/`. If the profile does not work, see [getting-ready.md](getting-ready.md).
 
 ## 1. Ask the admin
 
@@ -24,6 +24,8 @@ Add `--admin` for admin rights and `--quota 20G` for a limit.
 Give the admin the `ssh` line it prints, to pass on to the new user. If the new user keeps their key outside `~/.ssh/`, they add `-i` and the path of its private half.
 
 The new user's home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. A guide for looking after their own home, written for whichever AI agent they use, is already in their home at `~/.agents/skills/team-box`.
+
+If the admin wants to be sure, have the new user connect once and say whether it worked.
 
 ## Notes
 
