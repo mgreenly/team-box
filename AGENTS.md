@@ -6,7 +6,7 @@ Its one function is that. Other AWS setups, and anything about what people do on
 
 ## If you are the agent helping an admin
 
-The admin may not be technical. Ask in plain words, one thing at a time, and explain what each answer is for. Find the procedure for what they want and follow it from start to finish.
+The admin may be only minimally technical. Ask in plain words, one thing at a time, and explain what each answer is for. Find the procedure for what they want and follow it from start to finish.
 
 | The admin wants | Procedure |
 | --- | --- |
@@ -61,7 +61,7 @@ On the box: the data volume is mounted at `/data`, with the `home` subvolume mou
 - **Before every push, the whole history to be pushed is checked for sensitive content**, with `tools/check-push`. A finding stops the push until the history is clean. *Why:* a pushed commit cannot be taken back.
 - **The repo holds no state.** Nothing about a deployment is written into the checkout. *Why:* a fresh clone and an AWS profile must be enough to operate or restore any deployment, by anyone with access to the account.
 - **Scripts and templates do the work; no procedure has the agent improvise infrastructure.** *Why:* the same inputs must give the same box, every time, for an admin who cannot check the result themselves.
-- **Every failure says in plain words what to do next.** Scripts stop through `die` with a problem and a next step. *Why:* the admin is not technical, and neither message alone is enough for them.
+- **Every failure says in plain words what to do next.** Scripts stop through `die` with a problem and a next step. *Why:* the admin may be only minimally technical, and neither message alone is enough for them.
 - **AWS resources are created with CloudFormation, and scripts are bash with the AWS CLI.** *Why:* CloudFormation keeps its state in the account, not the checkout, and bash with the CLI needs nothing else installed. The scripts stay within what macOS's old bash can run.
 - **Everything is tagged `team-box-deployment=<name>` and named after the deployment.** *Why:* one account can hold several boxes, and teardown can prove nothing of one is left.
 - **The AWS profile is used only on the admin's computer.** It is never copied to the box.
