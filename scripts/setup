@@ -1,0 +1,208 @@
+#!/bin/bash
+# Stand up a new box. Without --yes it only checks and shows the plan.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<EOF
+usage: scripts/setup --profile NAME --admin-user NAME --admin-key KEY [options] [--yes]
+
+Required:
+  --profile NAME        the AWS profile on this computer
+  --admin-user NAME     the first admin's username on the box
+  --admin-key KEY       the first admin's SSH public key: the key text, or the path of a .pub file
+
+Optional:
+  --region NAME         the AWS region, when the profile sets none
+  --deployment NAME     a name for this box, default team-box; it labels and prefixes everything
+  --domain NAME         a domain name for the box, such as box.example.com
+  --instance-type TYPE  the machine type, default t3.small
+  --volume-size GB      the size of the data volume in GB, default 50
+  --ssh-range RANGE     the addresses allowed to connect by SSH, default 0.0.0.0/0 (anywhere)
+  --default-quota SIZE  a space limit for each new user, such as 20G; default none
+  --ssh-key FILE        the private key to connect with, when it is not SSH's default
+  --keep-failed         leave a failed build in place, to look at what went wrong
+
+Without --yes this checks everything and shows what would be created.
+With --yes it builds.
+EOF
+  exit 2
+}
+
+parse "profile region deployment admin-user admin-key domain instance-type volume-size ssh-range default-quota ssh-key" "yes keep-failed" "$@"
+begin
+
+# ------------------------------------------------------------------- inputs
+
+admin_user=${OPT_admin_user:-}
+[ -n "$admin_user" ] || die "No admin username was given." "Add --admin-user NAME: the name the first admin will sign in with."
+[[ $admin_user =~ ^[a-z][a-z0-9-]{0,30}$ ]] ||
+  die "'$admin_user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter."
+
+admin_key=${OPT_admin_key:-}
+[ -n "$admin_key" ] || die "No SSH public key was given for the admin." "Add --admin-key with the key or the path of its .pub file. procedures/getting-ready.md explains how to make one."
+[ -f "$admin_key" ] && admin_key=$(head -n 1 "$admin_key")
+case $admin_key in
+  *PRIVATE\ KEY*) die "That is a private key. It must never leave this computer." "Give the public key instead: the file whose name ends in .pub." ;;
+esac
+echo "$admin_key" | ssh-keygen -l -f - > /dev/null 2>&1 ||
+  die "That does not look like an SSH public key." "A public key is one line that starts with ssh-ed25519 or ssh-rsa. procedures/getting-ready.md explains how to make one."
+# Keep the key itself and drop the comment after it, which can hold anything.
+read -r key_type key_body _ <<< "$admin_key"
+admin_key="$key_type $key_body"
+
+instance_type=${OPT_instance_type:-t3.small}
+volume_size=${OPT_volume_size:-50}
+ssh_range=${OPT_ssh_range:-0.0.0.0/0}
+default_quota=${OPT_default_quota:-none}
+domain=${OPT_domain:-}
+domain=${domain%.}
+
+[[ $volume_size =~ ^[1-9][0-9]*$ ]] || die "'$volume_size' is not a volume size." "Give a whole number of GB, such as 50."
+[[ $ssh_range =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]] ||
+  die "'$ssh_range' is not an address range." "Write it like 203.0.113.0/24, or 203.0.113.7/32 for a single address."
+[[ $default_quota =~ ^([0-9]+[KMGT]|none)$ ]] ||
+  die "'$default_quota' is not a quota." "Write a number followed by K, M, G or T, such as 20G, or leave the option out for no limit."
+[ -z "$domain" ] || [[ $domain =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] ||
+  die "'$domain' is not a domain name." "Write it in lowercase, like box.example.com."
+
+# ------------------------------------------------------------------- checks
+
+say "Account:    $ACCOUNT"
+say "Region:     $REGION"
+say "Signed in:  ${CALLER##*:}"
+say ""
+
+if [ -n "$domain" ]; then check_permissions dns; else check_permissions; fi
+
+[ "$(stack_status "$BASE_STACK")" = NONE ] && [ "$(stack_status "$MACHINE_STACK")" = NONE ] ||
+  die "A deployment named '$DEPLOYMENT' already exists in this account and region." \
+    "To see it, follow procedures/status.md. To put a second box beside it, choose another name with --deployment."
+
+machine=$(aws_ ec2 describe-instance-types --instance-types "$instance_type" \
+  --query 'InstanceTypes[0].[Hypervisor, MemoryInfo.SizeInMiB]' 2> /dev/null) ||
+  die "'$instance_type' is not a machine type this region offers." "Leave --instance-type out to use t3.small."
+read -r hypervisor memory <<< "$machine"
+[ "$hypervisor" = nitro ] || die "'$instance_type' is an older kind of machine this repo does not support." "Leave --instance-type out to use t3.small."
+
+# The zone to create the record in: the longest one in the account that the
+# domain falls under. None means the admin points the name at the address.
+zone_id=""
+zone_name=""
+if [ -n "$domain" ]; then
+  zones=$(aws_ route53 list-hosted-zones --query 'HostedZones[?Config.PrivateZone == `false`].[Name, Id]')
+  while read -r name id; do
+    [ -n "$name" ] || continue
+    name=${name%.}
+    case $domain in
+      "$name" | *".$name")
+        if [ ${#name} -gt ${#zone_name} ]; then zone_name=$name; zone_id=${id##*/}; fi
+        ;;
+    esac
+  done <<< "$zones"
+fi
+
+# --------------------------------------------------------------------- plan
+
+price=$(machine_price "$instance_type")
+say "This will create, in account $ACCOUNT, region $REGION, under the name '$DEPLOYMENT':"
+say ""
+say "  - one machine ($instance_type, $((memory / 1024)) GB memory) running Debian 13"
+say "  - a $volume_size GB encrypted data volume holding every home"
+say "  - a fixed public address"
+say "  - its own small network, open to SSH only, from $ssh_range"
+say "  - a private S3 bucket for backups, and a generated backup password"
+say "  - the first admin '$admin_user'"
+if [ -n "$zone_id" ]; then
+  say "  - the DNS record $domain, in the zone $zone_name that this account holds"
+elif [ -n "$domain" ]; then
+  say "  - no DNS record: this account holds no zone for $domain."
+  say "    When the box is up you will be given its address to point $domain at."
+fi
+say ""
+say "Rough cost each month, in US dollars:"
+if [ -n "$price" ]; then
+  say "  machine         about $price"
+else
+  say "  machine         not in my price list; look up '$instance_type' on the EC2 pricing page"
+  price=0
+fi
+storage=$(((volume_size + 8) * 8 / 100 + 1))
+say "  disks           about $storage"
+say "  public address  about 4"
+say "  backups         about 2 for every 100 GB stored"
+say "  total           about $((price + storage + 5)), plus backups as they grow"
+say ""
+
+if [ "${OPT_yes:-}" != yes ]; then
+  say "Nothing has been created. To build this, run the same command again with --yes added."
+  exit 0
+fi
+
+# -------------------------------------------------------------------- build
+
+say "Creating the network, the address, the bucket and the password..."
+json_parameters \
+  Deployment "$DEPLOYMENT" AdminUser "$admin_user" AdminKey "$admin_key" \
+  InstanceType "$instance_type" VolumeSize "$volume_size" SshRange "$ssh_range" \
+  DefaultQuota "$default_quota" Domain "$domain" HostedZoneId "$zone_id" \
+  RepoVersion "$(repo_version)" > "$WORK/base.json"
+aws_ cloudformation create-stack --stack-name "$BASE_STACK" \
+  --template-body "file://$ROOT/templates/base.yaml" --parameters "file://$WORK/base.json" \
+  --capabilities CAPABILITY_IAM --on-failure DO_NOTHING --tags "Key=$TAG_KEY,Value=$DEPLOYMENT" > /dev/null
+
+failed() {
+  if [ "${OPT_keep_failed:-}" = yes ]; then
+    die "$1" "The failed build was left in place because of --keep-failed. Remove it with: scripts/teardown --profile $PROFILE --region $REGION --deployment $DEPLOYMENT --everything --confirm $DEPLOYMENT"
+  fi
+  say ""
+  say "Removing what was built, so nothing is left behind..."
+  destroy_everything
+  die "$1" "Nothing is left in the account. Fix the cause above and run setup again. If the cause is unclear, run it with --keep-failed and read procedures/setup.md, 'When setup fails'."
+}
+
+if ! wait_stack "$BASE_STACK" CREATE_COMPLETE 1800; then
+  say "AWS reported:"
+  stack_failure "$BASE_STACK" || true
+  failed "AWS could not create the network, bucket and the rest."
+fi
+
+load_settings
+build_machine fresh "$admin_user" "$admin_key" || failed "The machine was created but the box did not finish setting itself up."
+
+# -------------------------------------------------------------------- check
+
+say "Checking the box..."
+checked=no
+for _ in 1 2 3 4 5 6; do
+  if box_ssh "$admin_user" "sudo team-box-status" > "$WORK/status" 2> "$WORK/ssh-error"; then
+    checked=yes
+    break
+  fi
+  sleep 10
+done
+
+say ""
+say "The box is up."
+say ""
+say "  Address:  $ADDRESS"
+if [ -n "$zone_id" ]; then
+  say "  Name:     $domain (the DNS record was created; it can take a few minutes to be seen everywhere)"
+elif [ -n "$domain" ]; then
+  say "  Name:     not set. Where $domain is managed, create an A record pointing at $ADDRESS."
+fi
+say "  Connect:  ssh $admin_user@${domain:-$ADDRESS}"
+say ""
+say "The backup password, shown this once. It opens the backups without the box."
+say "It is also kept in the account, in Secrets Manager, as team-box/$DEPLOYMENT/backup-password."
+say ""
+say "  $(aws_ secretsmanager get-secret-value --secret-id "team-box/$DEPLOYMENT/backup-password" --query SecretString)"
+say ""
+
+if [ "$checked" = yes ]; then
+  cat "$WORK/status"
+else
+  die "The box reported itself ready, but I could not sign in as '$admin_user' from this computer. SSH said: $(tail -n 1 "$WORK/ssh-error")" \
+    "The box is built and stays up. Check this computer holds the private half of the key you gave (use --ssh-key FILE with the other scripts when it is in an unusual place), and that this computer's address is inside $ssh_range. Then follow procedures/status.md."
+fi

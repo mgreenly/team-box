@@ -1,0 +1,25 @@
+#!/bin/bash
+# Show the account and region a profile resolves to, and check it has the
+# permissions a build needs. Creates and changes nothing.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/check-profile --profile NAME [--region NAME] [--dns]
+
+  --dns   also check the permissions needed to create a DNS record
+TXT
+  exit 2
+}
+
+parse "profile region" "dns" "$@"
+begin
+
+say "Account:    $ACCOUNT"
+say "Region:     $REGION"
+say "Signed in:  ${CALLER##*:}"
+if [ "${OPT_dns:-}" = yes ]; then check_permissions dns; else check_permissions; fi
+say ""
+say "This profile has the permissions the build needs."

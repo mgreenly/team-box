@@ -1,0 +1,29 @@
+# What the backup to S3 leaves out: things that can be rebuilt. Local
+# snapshots still hold them. A folder holding a file named .nobackup, or a
+# CACHEDIR.TAG file such as a Rust target folder, is left out as well.
+# .git is never left out.
+#
+# Common names such as build, dist and target are not listed: they can hold
+# work that cannot be rebuilt. Mark those with .nobackup.
+
+# caches
+.cache
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.tox
+
+# dependency folders
+node_modules
+.venv
+.npm
+.cargo/registry
+.cargo/git
+.rustup
+.gradle/caches
+.m2/repository
+go/pkg/mod
+
+# trash
+.local/share/Trash

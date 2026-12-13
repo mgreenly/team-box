@@ -1,0 +1,27 @@
+#!/bin/bash
+# Write each user's space use and quota to a file only they can read. Reading
+# quota figures needs root, so a timer runs this and users read the file.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+
+human() {
+  numfmt --to=iec-i --suffix=B "$1"
+}
+
+install -d -m 755 "$VAR/usage"
+for name in $(box_users); do
+  # Bytes charged to the home, and its limit. The limit is "none" or bytes.
+  read -r used limit < <(btrfs qgroup show --raw -r -f "$HOMES/$name" | awk 'END { print $2, $4 }')
+  [ "$limit" = none ] || limit=$(human "$limit")
+  out=$VAR/usage/$name
+  {
+    echo "used:    $(human "$used")"
+    echo "quota:   $limit"
+    echo "updated: $(date -u '+%Y-%m-%d %H:%M UTC')"
+  } > "$out.new"
+  chown "root:$(id -gn "$name")" "$out.new"
+  chmod 640 "$out.new"
+  mv "$out.new" "$out"
+done

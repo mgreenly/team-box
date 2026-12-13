@@ -1,0 +1,53 @@
+#!/bin/bash
+# Restore one user's home from the backup to a chosen point in time.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/restore-user --profile NAME --user NAME --list
+       scripts/restore-user --profile NAME --user NAME [--time TIME]
+       scripts/restore-user --profile NAME --user NAME --confirm
+       scripts/restore-user --profile NAME --user NAME --undo
+
+  --list             show the backups to choose from
+  --time TIME        restore to the latest backup at or before this time, in UTC,
+                     written like 2026-01-31T14:30; default is the latest backup
+  --confirm          delete the home that the restore kept aside
+  --undo             put the kept home back, undoing the restore
+  --region NAME      the AWS region, when the profile sets none
+  --deployment NAME  which box, default team-box
+  --as NAME          the admin to connect as, default the first admin
+  --ssh-key FILE     the private key to connect with, when it is not SSH's default
+TXT
+  exit 2
+}
+
+parse "profile region deployment user time as ssh-key" "list confirm undo" "$@"
+begin
+
+user=${OPT_user:-}
+[ -n "$user" ] || die "No username was given." "Add --user NAME."
+[[ $user =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "'$user' is not a username."
+time=${OPT_time:-latest}
+[[ $time =~ ^(latest|[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?)$ ]] ||
+  die "'$time' is not a time I can read." "Write it in UTC like 2026-01-31T14:30."
+
+load_settings
+need_box
+
+if [ "${OPT_list:-}" = yes ]; then
+  say "Backups of '$user', in UTC:"
+  box_sudo "team-box-restore-user --list $user" || die "The box could not list the backups. Its reason is above."
+elif [ "${OPT_confirm:-}" = yes ]; then
+  box_sudo "team-box-restore-user --confirm $user" || die "The box could not do that. Its reason is above."
+elif [ "${OPT_undo:-}" = yes ]; then
+  box_sudo "team-box-restore-user --undo $user" || die "The box could not do that. Its reason is above."
+else
+  box_sudo "team-box-restore-user $user $time" || die "The restore did not happen. Its reason is above."
+  say ""
+  say "Have '$user' look at their home. Then finish with one of:"
+  say "  --confirm   the restore is right; delete the home it replaced"
+  say "  --undo      the restore is wrong; put the replaced home back"
+fi

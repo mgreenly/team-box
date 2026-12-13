@@ -1,0 +1,52 @@
+#!/bin/bash
+# Add a user to the box.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/add-user --profile NAME --user NAME --key KEY [options]
+
+  --user NAME        the new user's username
+  --key KEY          their SSH public key: the key text, or the path of a .pub file
+  --admin            give them admin rights on the box
+  --quota SIZE       a space limit, such as 20G, or none; default is the deployment's
+  --region NAME      the AWS region, when the profile sets none
+  --deployment NAME  which box, default team-box
+  --as NAME          the admin to connect as, default the first admin
+  --ssh-key FILE     the private key to connect with, when it is not SSH's default
+TXT
+  exit 2
+}
+
+parse "profile region deployment user key quota as ssh-key" "admin" "$@"
+begin
+
+user=${OPT_user:-}
+key=${OPT_key:-}
+[ -n "$user" ] || die "No username was given." "Add --user NAME."
+[[ $user =~ ^[a-z][a-z0-9-]{0,30}$ ]] ||
+  die "'$user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter."
+[ -n "$key" ] || die "No SSH public key was given." "Add --key with the key or the path of its .pub file. The new user makes the key themselves: procedures/getting-ready.md, 'An SSH key'."
+[ -f "$key" ] && key=$(head -n 1 "$key")
+case $key in
+  *PRIVATE\ KEY*) die "That is a private key. It must never leave its owner's computer." "Ask for the public key instead: the file whose name ends in .pub." ;;
+esac
+echo "$key" | ssh-keygen -l -f - > /dev/null 2>&1 ||
+  die "That does not look like an SSH public key." "A public key is one line that starts with ssh-ed25519 or ssh-rsa."
+[ -z "${OPT_quota:-}" ] || [[ $OPT_quota =~ ^([0-9]+[KMGT]|none)$ ]] ||
+  die "'$OPT_quota' is not a quota." "Write a number followed by K, M, G or T, such as 20G, or none."
+
+load_settings
+need_box
+
+options=()
+[ "${OPT_admin:-}" = yes ] && options+=(--admin)
+[ -n "${OPT_quota:-}" ] && options+=(--quota "$OPT_quota")
+box_sudo "team-box-add-user $(quoted ${options[@]+"${options[@]}"} "$user" "$key")" ||
+  die "The box did not add '$user'. Its reason is above."
+
+say ""
+say "'$user' can now connect with: ssh $user@${SET_domain:-$ADDRESS}"
+say "Their home is covered by snapshots and backups from the next hourly run."

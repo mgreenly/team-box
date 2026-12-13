@@ -1,0 +1,22 @@
+#!/bin/bash
+# Take a snapshot of every home and back it up now, without waiting for the
+# hourly run.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/backup-now --profile NAME [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE]
+TXT
+  exit 2
+}
+
+parse "profile region deployment as ssh-key" "" "$@"
+begin
+load_settings
+need_box
+
+say "Taking a snapshot of every home and backing it up..."
+box_sudo team-box-backup || die "The run reported a problem. Its reason is above." "Follow procedures/status.md to see what is overdue."
+say "Done."

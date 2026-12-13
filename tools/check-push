@@ -1,0 +1,73 @@
+#!/bin/bash
+# Check the whole history about to be pushed for sensitive content. Run it
+# before every push. Any finding means: do not push until the history is clean.
+#
+# usage: tools/check-push [PRIVATE-WORDS-FILE]
+#
+# PRIVATE-WORDS-FILE holds one word or phrase a line that must never appear:
+# your test account's id, profile names, real domains, addresses, usernames.
+# Keep that file outside this repo.
+
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+words=${1:-}
+found=0
+
+command -v gitleaks > /dev/null || {
+  echo "gitleaks is not installed; a secret scanner is part of this check." >&2
+  echo "Install it from https://github.com/gitleaks/gitleaks and run this again." >&2
+  exit 1
+}
+
+echo "== secret scanner"
+gitleaks git --no-banner --redact --log-opts=HEAD . || found=1
+
+# Every commit message and every line ever added or removed. Author lines are
+# left out: the author's identity is public by choice.
+history=$(git log -p --format='commit %H%n%B' HEAD)
+
+look() {
+  local what=$1 pattern=$2 allowed=${3:-}
+  local hits
+  hits=$(grep -nE -- "$pattern" <<< "$history" || true)
+  if [ -n "$allowed" ]; then hits=$(grep -vE -- "$allowed" <<< "$hits" || true); fi
+  if [ -n "$hits" ]; then
+    echo "-- $what"
+    echo "$hits" | head -n 20
+    found=1
+  fi
+}
+
+echo "== patterns"
+look "a 12-digit number, as an AWS account id is" '(^|[^0-9])[0-9]{12}([^0-9]|$)'
+look "an AWS access key id" '(AKIA|ASIA)[A-Z0-9]{16}'
+look "a private key" 'PRIVATE KEY-{5}'
+look "an SSH public key" 'AAAA[A-Za-z0-9+/]{40,}'
+look "an AWS resource id" '(^|[^a-z0-9-])(i|vol|ami|eni|sg|subnet|vpc|rtb|igw|eipalloc|lt|snap)-[0-9a-f]{8,17}([^0-9a-f]|$)'
+look "a hosted zone id" 'hostedzone/[A-Z0-9]+'
+look "an IP address that is not a documentation or fixed one" \
+  '(^|[^0-9.])[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}([^0-9.]|$)' \
+  '(0\.0\.0\.0|10\.77\.0\.0|169\.254\.169\.254|203\.0\.113\.[0-9]+|127\.0\.0\.1)'
+look "an email address" '[A-Za-z0-9._+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' '(@example\.(com|org|net)|noreply@anthropic\.com)'
+
+if [ -n "$words" ]; then
+  echo "== private words"
+  [ -f "$words" ] || { echo "no such file: $words" >&2; exit 1; }
+  hits=$(grep -niF -f <(grep -v '^[[:space:]]*$' "$words") <<< "$history" || true)
+  if [ -n "$hits" ]; then
+    echo "$hits" | head -n 20
+    found=1
+  fi
+else
+  echo "== private words: no file given, so none were looked for"
+fi
+
+if [ "$found" -ne 0 ]; then
+  echo
+  echo "FOUND sensitive content, or something that looks like it. Do not push."
+  echo "Rewrite the history until this check is clean. A false alarm is fixed by changing the example, not by skipping the check."
+  exit 1
+fi
+echo
+echo "Clean: nothing sensitive found in the history of HEAD."

@@ -1,0 +1,118 @@
+#!/bin/bash
+# Run once, as root, by cloud-init at first boot. Turns a fresh Debian image
+# into the box. In restore mode it also brings back the users and their homes
+# from the backup.
+
+set -euo pipefail
+cd /opt/team-box
+
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+export DEBIAN_FRONTEND=noninteractive
+
+step() {
+  echo "== $*"
+}
+
+step "packages"
+apt-get -q update
+apt-get -q -y install btrfs-progs btrbk restic nftables
+
+step "metadata firewall"
+# Only root may reach the instance metadata address, for good.
+printf '%s\n' '#!/usr/sbin/nft -f' 'flush ruleset' 'include "/etc/team-box/metadata.nft"' > /etc/nftables.conf
+systemctl enable nftables
+systemctl restart nftables
+
+step "data volume"
+for _ in $(seq 120); do
+  [ -b "$DATA_DEVICE" ] && break
+  sleep 5
+done
+[ -b "$DATA_DEVICE" ] || { echo "the data volume never appeared"; exit 1; }
+if [ -n "$(blkid -o value -s TYPE "$DATA_DEVICE" || true)" ]; then
+  echo "the data volume already holds a filesystem; refusing to format it"
+  exit 1
+fi
+if [ -n "$(ls -A /home)" ]; then
+  echo "/home is not empty; mounting over it would hide what is there"
+  exit 1
+fi
+# Simple quotas are turned on here because they only count what is written
+# afterwards.
+mkfs.btrfs -q -L team-box -O squota "$DATA_DEVICE"
+uuid=$(blkid -o value -s UUID "$DATA_DEVICE")
+mkdir -p /data
+# No nofail: a missing data volume must stop the boot.
+echo "UUID=$uuid /data btrfs noatime 0 0" >> /etc/fstab
+mount /data
+btrfs subvolume create /data/home
+echo "UUID=$uuid /home btrfs noatime,subvol=home 0 0" >> /etc/fstab
+systemctl daemon-reload
+mount /home
+mkdir -p /data/snapshots /data/replaced /data/restoring
+chmod 700 /data/replaced /data/restoring
+
+step "configuration"
+install -d -m 755 /etc/team-box /var/lib/team-box /var/lib/team-box/usage
+install -d -m 700 /var/lib/team-box/system
+umask 077
+cat > /etc/team-box/backup.env <<EOF
+RESTIC_REPOSITORY='$RESTIC_REPOSITORY'
+RESTIC_PASSWORD='$RESTIC_PASSWORD'
+EOF
+umask 022
+cat > /etc/team-box/config <<EOF
+DEPLOYMENT='$DEPLOYMENT'
+DEFAULT_QUOTA='$DEFAULT_QUOTA'
+VERSION='$VERSION'
+EOF
+install -m 644 etc/excludes /etc/team-box/excludes
+touch /etc/team-box/quotas
+install -m 755 sbin/* /usr/local/sbin/
+install -m 644 systemd/* /etc/systemd/system/
+
+cat > /etc/ssh/sshd_config.d/team-box.conf <<EOF
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+# Users have keys and no passwords, so admins use sudo without one.
+echo '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/team-box
+chmod 440 /etc/sudoers.d/team-box
+visudo -c -q
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+load_backup_env
+
+if [ "$MODE" = restore ]; then
+  step "restore from the backup"
+  restic cat config >/dev/null || die "the backup repository cannot be opened"
+  bash /opt/team-box/restore-box
+else
+  step "backup repository"
+  restic cat config >/dev/null 2>&1 || restic init
+fi
+
+if [ -n "$ADMIN_USER" ] && ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
+  step "admin $ADMIN_USER"
+  team-box-add-user --admin "$ADMIN_USER" "$ADMIN_KEY"
+fi
+
+step "services"
+write_btrbk_conf
+systemctl daemon-reload
+systemctl disable --now btrbk.timer 2>/dev/null || true
+systemctl restart ssh
+systemctl enable --now team-box-backup.timer team-box-usage.timer
+
+step "first snapshot and backup"
+team-box-backup
+
+step "self-check"
+findmnt -n /home >/dev/null
+[ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
+systemctl is-active --quiet team-box-backup.timer
+team-box-status
+echo "ready"

@@ -1,0 +1,54 @@
+# Restore the box
+
+Rebuilds the machine after it was destroyed or lost, from what the AWS account holds, and restores the users and every home from the latest backup.
+
+It needs only the AWS profile and the deployment name. Anyone with access to the account can do it, from a fresh copy of this repo, whether or not they ever had an account on the box.
+
+## What comes back
+
+- The same address, and the same name if there was one.
+- Every user, with the same username, user number, groups and admin rights.
+- Every home, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
+- The box's SSH identity, so nobody gets a warning when they connect.
+
+Local snapshots do not come back. They lived on the lost data volume; new ones start with the rebuilt box.
+
+## 1. Look first
+
+If the profile does not work, see [getting-ready.md](getting-ready.md).
+
+```sh
+scripts/status --profile NAME
+```
+
+Add `--region NAME` if the profile names none, and `--deployment NAME` if the box is not called `team-box`.
+
+- "Machine: none": go on to step 2.
+- "Machine: running": the box exists. Do not restore over it. If it is broken beyond use, tell the admin that the way forward is to destroy the machine with [teardown.md](teardown.md), which first tries to take a last backup, and then come back here.
+- "There is no deployment named ...": the name, profile or region is wrong, or everything was destroyed. If everything was destroyed, there is nothing to restore from.
+
+## 2. Ask the admin
+
+Ask whether the person restoring has an account on the box. If not, they will have no way in afterwards, so ask for a username and their SSH public key and add `--admin-user NAME --admin-key FILE.pub` below. This adds them as an admin on the rebuilt box.
+
+## 3. Restore
+
+```sh
+scripts/restore-box --profile NAME
+```
+
+It builds a new machine and data volume, and the box restores itself from the backups before it reports ready. A small box takes about five minutes. A box with a lot of data takes as long as downloading that data does; let it run.
+
+If it prints a note that this copy of the repo is a different version from the one that set the deployment up, tell the admin. The machine is built with the version in hand. That is normally fine and is how a box gets a newer version.
+
+## 4. Check
+
+```sh
+scripts/status --profile NAME
+```
+
+Every user should be listed with a fresh snapshot and backup. Have a user connect and look at their files.
+
+## When it fails
+
+The failed machine is removed and the backups are untouched, so it is safe to run again once the printed cause is fixed. To keep the failed machine for a look, add `--keep-failed`; destroy it with [teardown.md](teardown.md) before the next try.

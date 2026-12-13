@@ -1,0 +1,9 @@
+#!/bin/bash
+# Run restic against the box's backup repository, for an admin who wants to
+# look inside it: team-box-restic snapshots
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+load_backup_env
+exec restic "$@"

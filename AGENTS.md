@@ -1,11 +1,124 @@
 # team-box
 
-A repo an agent follows to stand up, operate and restore a multi-user Linux box on AWS, with point-in-time backup of every home. Other AWS setups, and anything about what people do on the box, do not belong in it.
+A repo an agent follows to stand up, operate and restore a multi-user Linux box on AWS, with point-in-time backup of every home. An admin clones it, points an agent at it and answers a few questions.
 
-This is a starting point; the procedures, scripts and templates are not written yet.
+Its one function is that. Other AWS setups, and anything about what people do on the box, do not belong in it.
 
-## Rules
+## If you are the agent helping an admin
 
-- This repo is public. Nothing sensitive or personal goes in it: no account ids, profile names, real domains, addresses, usernames, keys, passwords or machine names, in files, examples, tests or commit messages. Examples use made-up names.
-- The repo holds no state. Nothing about a deployment is written into the checkout; what a deployment needs lives in the AWS account.
-- Before every push, check the whole history to be pushed for sensitive content. A finding stops the push until the history is clean.
+The admin may not be technical. Ask in plain words, one thing at a time, and explain what each answer is for. Find the procedure for what they want and follow it from start to finish.
+
+| The admin wants | Procedure |
+| --- | --- |
+| To prepare their computer: AWS profile, SSH key | [procedures/getting-ready.md](procedures/getting-ready.md) |
+| A new box | [procedures/setup.md](procedures/setup.md) |
+| An account for another person | [procedures/add-user.md](procedures/add-user.md) |
+| One user's home put back to an earlier time | [procedures/restore-user.md](procedures/restore-user.md) |
+| The box back after the machine was destroyed or lost | [procedures/restore-box.md](procedures/restore-box.md) |
+| To know whether backups are running | [procedures/status.md](procedures/status.md) |
+| Proof that backup and restore work | [procedures/verify.md](procedures/verify.md) |
+| To destroy the machine, or everything | [procedures/teardown.md](procedures/teardown.md) |
+
+How to work:
+
+- **Run the scripts; do not improvise.** Never create, change or delete anything in AWS or on the box by hand, and never edit the scripts or templates to get past a problem. The same answers must give the same box.
+- **Ask before anything is built or destroyed.** The procedures say where. Show what a script printed, and wait for the admin's go-ahead.
+- **When a script stops**, it prints a "Problem" and a "What to do". Tell the admin both in plain words, then do what it says.
+- **Write nothing about a deployment into this checkout**: no names, addresses, passwords or notes. Everything a deployment needs is in the AWS account.
+- **The backup password is shown once**, at the end of setup. Pass it to the admin and do not store it anywhere.
+
+What the admin's computer needs: `bash`, `git`, `ssh` and AWS CLI version 2. Linux, macOS, or Windows inside WSL.
+
+## What a box is
+
+One Debian 13 machine in its own small network, reached by SSH only, with a fixed address. Every user's home is its own btrfs subvolume on a separate encrypted data volume.
+
+Each home is protected twice:
+
+- **Local snapshots**, hourly, kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. A user reads their own without root, to get back a file or folder.
+- **Backups to S3**, hourly, with restic, kept hourly for 24 hours, daily for 14 days, weekly for 8 weeks and monthly for 12 months. The admin restores a whole home to a point in time from these. They also hold the users, groups, password hashes and SSH host keys, so a lost machine can be rebuilt exactly.
+
+Every snapshot and backup from the last day is kept too, so one started by hand is not dropped by the next hourly run.
+
+## Layout
+
+- `procedures/`: one document per procedure, followed from start to finish.
+- `scripts/`: what the procedures run, on the admin's computer. Bash and the AWS CLI. `lib.sh` is shared.
+- `templates/`: two CloudFormation templates. `base.yaml` is everything that outlives the machine; `machine.yaml` is the machine and its data volume.
+- `box/`: the files that run on the box. `provision` runs once at first boot; `sbin/` holds the commands, `systemd/` the timers, `etc/excludes` what backups leave out.
+- `skill/team-box/`: the guide each user gets in their home, written to the Agent Skills standard.
+- `tools/`: for people changing this repo, not for admins.
+
+How a build goes: `scripts/setup` creates the base stack, uploads `box/` and `skill/` to the bucket, and creates the machine stack. The machine's cloud-init fetches those files through a link that expires within the hour, runs `box/provision`, and reports back; the stack completes only when the box says it is ready. `scripts/restore-box` creates the machine stack again in restore mode, and `provision` restores the users and homes from the backups before it reports ready.
+
+On the box: the data volume is mounted at `/data`, with the `home` subvolume mounted at `/home`. Snapshots are in `/data/snapshots/<user>/`. Homes kept aside by a restore are in `/data/replaced/`. One hourly run, `team-box-backup`, takes the snapshots, backs each up from its snapshot, backs up the user records, and applies retention.
+
+## Rules, and why
+
+**The repo**
+
+- **The repo is public, and nothing sensitive or personal goes in it**: no account ids, profile names, real domains, addresses, usernames, keys, passwords or machine names, in files, examples, tests or commit messages. Examples use made-up names. *Why:* an admin must be able to clone it with no account or invitation, so everyone can read all of it, history included.
+- **Before every push, the whole history to be pushed is checked for sensitive content**, with `tools/check-push`. A finding stops the push until the history is clean. *Why:* a pushed commit cannot be taken back.
+- **The repo holds no state.** Nothing about a deployment is written into the checkout. *Why:* a fresh clone and an AWS profile must be enough to operate or restore any deployment, by anyone with access to the account.
+- **Scripts and templates do the work; no procedure has the agent improvise infrastructure.** *Why:* the same inputs must give the same box, every time, for an admin who cannot check the result themselves.
+- **Every failure says in plain words what to do next.** Scripts stop through `die` with a problem and a next step. *Why:* the admin is not technical, and neither message alone is enough for them.
+- **AWS resources are created with CloudFormation, and scripts are bash with the AWS CLI.** *Why:* CloudFormation keeps its state in the account, not the checkout, and bash with the CLI needs nothing else installed. The scripts stay within what macOS's old bash can run.
+- **Everything is tagged `team-box-deployment=<name>` and named after the deployment.** *Why:* one account can hold several boxes, and teardown can prove nothing of one is left.
+- **The AWS profile is used only on the admin's computer.** It is never copied to the box.
+
+**The AWS side**
+
+- **The image is looked up, never a hard-coded id**: Debian's own public parameter for the current Debian 13 image. *Why:* image ids differ by region and go stale.
+- **The machine gets its own network.** *Why:* nothing may depend on what the account already has.
+- **The address is an Elastic IP on a network interface that outlives the machine.** *Why:* the address survives a rebuild, and the machine has it from the first moment of boot instead of changing address mid-setup.
+- **The bucket is private and versioned, with no Object Lock, and hidden versions are removed after 30 days.** *Why:* versioning makes deletes recoverable; Object Lock would make a complete teardown impossible.
+- **The box's role may read, write and delete objects in the backup repository, may not delete object versions, and can do nothing else.** *Why:* a delete from the box, by mistake or by an intruder, only hides data, which stays recoverable for the 30 days.
+- **The backup password is generated at setup, kept in Secrets Manager, and printed once.** *Why:* whoever can sign in to the account can always recover the backups, and the admin has a copy that does not depend on the account.
+- **The deployment's settings are in Parameter Store, with the version of the repo that built it.** *Why:* restore needs only the profile and the deployment name.
+- **The data volume is encrypted.**
+
+**The box**
+
+- **The box does not know it is on AWS.** No AWS CLI or SDK is installed, and it never calls Secrets Manager. There are two exceptions: the firewall rule below, and one root-only file, `/etc/team-box/backup.env`, holding the repository address and the backup password. *Why:* the box stays a plain Debian machine that could run elsewhere, and holds nothing that reaches further into the account. The link it fetches its files from and the link it reports ready to are plain web addresses to it.
+- **Only root can reach the instance metadata address**, by a firewall rule set before any account exists. *Why:* the metadata service hands out the role's credentials and the first-boot data, which holds the backup password. No user who is not root may ever read either.
+- **Credentials come from the instance role; no keys are on disk.** Static keys put in `backup.env` work in place of the role with nothing else changed, since restic reads them from its environment. Only the role is tested.
+- **The box configures itself at first boot with cloud-init, with no manual steps.** *Why:* a rebuild must need nobody who knows how.
+- **Packages come from Debian main only**: `btrfs-progs`, `btrbk`, `restic`, and `nftables` for the firewall rule.
+- **The data volume is btrfs, mounted outside `/home`, with a `home` subvolume mounted at `/home`.** *Why:* later additions, such as shared folders, can be sibling subvolumes.
+- **It is mounted by UUID without `nofail`.** *Why:* a missing data volume must stop the boot, not start a box with empty homes on the root disk.
+- **Simple quotas are turned on when the filesystem is made.** *Why:* they only count data written afterwards. A limit is set per user only when one is given.
+- **Each user's home is its own subvolume.** *Why:* it can be snapshotted, limited and replaced on its own.
+- **The image's default `admin` account is never created.** *Why:* its home would sit hidden under the `/home` mount. The first admin is an ordinary user, made the same way as every other.
+- **A user reads their own snapshots without root and cannot read anyone else's.** Each user's snapshots are in a folder only they can open.
+- **Each backup reads from the snapshot, not the live home, at a path that is the same every run.** *Why:* the backup is consistent, and a changing path would make restic re-read every file. The snapshot is shown at `/home/<user>` inside a private mount namespace.
+- **Backups leave out what can be rebuilt**, and any folder holding a `.nobackup` file. **`.git` is never left out.** Common names such as `build` and `dist` are not left out, because they can hold work that cannot be rebuilt.
+- **The box's files are owned by root**, whatever owner they had where they were packed. *Why:* otherwise a user whose number matches could change what root runs.
+- **SSH is by key only**, root cannot sign in, and admins use `sudo` without a password, because no user has one.
+
+**Restoring and destroying**
+
+- **Restoring a user keeps the replaced home aside until the admin confirms.** *Why:* a restore to the wrong time can be undone.
+- **Restoring the box always restores from S3.** *Why:* it is the case that must work when everything else is gone.
+- **Restoring the box recreates only people**, the accounts numbered 1000 and up, with their groups and memberships. *Why:* system accounts belong to the fresh image and may differ between image versions.
+- **Destroying the machine takes a last backup first**, and stops if it fails, unless told not to.
+- **Destroying everything asks the admin to type the deployment name**, and ends by showing that nothing tagged with it remains.
+- **Verify removes its test user everywhere**, the backups included.
+
+## Not built
+
+- Removing a user, changing a quota, growing the data volume, and updating a running box to a newer version of this repo. `team-box-remove-user` exists on the box only so verify can clean up after itself.
+- Limits on each user's CPU and I/O.
+- Shared folders.
+- Restoring by reattaching a surviving data volume, and EBS snapshots.
+- Rolling a whole home back from a local snapshot.
+- Keeping caches out of local snapshots.
+- A bucket in a second account, or replication.
+- Alerts when a backup fails. `scripts/status` has to be asked.
+- Hardening beyond key-only SSH and the security group.
+- Any provider but AWS.
+
+## Changing this repo
+
+- Check scripts with `shellcheck -x` and templates with `cfn-lint`.
+- Test against a real AWS account, under a deployment name of your own, and destroy everything afterwards, failed runs included. `scripts/verify` is the test of a box.
+- Run `tools/check-push` before every push. It takes a private file of words that must never appear, such as your test account's id; keep that file outside the repo.

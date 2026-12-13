@@ -1,0 +1,37 @@
+#!/bin/bash
+# Remove a user with their home, snapshots and backups. This exists so the
+# verify procedure can clean up its test user. Removing a real user is not a
+# supported procedure: it deletes their data everywhere, at once.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+[ $# -eq 1 ] || { echo "usage: team-box-remove-user USERNAME" >&2; exit 2; }
+name=$1
+
+need_root
+valid_username "$name" || die "that is not a username"
+id -u "$name" >/dev/null 2>&1 || die "there is no user $name"
+load_backup_env
+
+pkill -KILL -u "$name" || true
+sleep 1
+userdel "$name"
+getent group "$name" >/dev/null && groupdel "$name"
+
+for dir in "$SNAPSHOTS/$name"/*/ "$REPLACED/$name".*/ "$RESTORING/$name"/ "$HOMES/$name"/; do
+  [ -d "$dir" ] && btrfs subvolume delete "$dir" >/dev/null
+done
+rm -rf "${SNAPSHOTS:?}/$name" "${VAR:?}/usage/$name"
+grep -v "^$name " "$STATE/quotas" > "$STATE/quotas.new" || true
+mv "$STATE/quotas.new" "$STATE/quotas"
+write_btrbk_conf
+
+ids=$(restic snapshots --json --host "$DEPLOYMENT" | python3 /opt/team-box/snapshots.py list "user:$name" | awk '{ print $1 }' || true)
+if [ -n "$ids" ]; then
+  # shellcheck disable=SC2086
+  restic forget --quiet $ids
+  restic prune --quiet
+fi
+
+echo "removed $name"

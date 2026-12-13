@@ -1,0 +1,69 @@
+#!/bin/bash
+# Destroy the machine, or destroy everything.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/teardown --profile NAME --machine [--no-final-backup] [options]
+       scripts/teardown --profile NAME --everything --confirm DEPLOYMENT-NAME [options]
+
+  --machine          destroy the machine and its data volume; keep the backups, the
+                     password, the settings, the address and the DNS record
+  --no-final-backup  with --machine: do not take a last backup first
+  --everything       destroy all of it, the backups included
+  --confirm NAME     with --everything: the deployment's name, as typed by the admin
+  --region NAME      the AWS region, when the profile sets none
+  --deployment NAME  which box, default team-box
+  --as NAME          the admin to connect as, default the first admin
+  --ssh-key FILE     the private key to connect with, when it is not SSH's default
+TXT
+  exit 2
+}
+
+parse "profile region deployment confirm as ssh-key" "machine everything no-final-backup" "$@"
+begin
+
+if [ "${OPT_machine:-}" = yes ] && [ "${OPT_everything:-}" != yes ]; then
+  load_settings
+  status=$(stack_status "$MACHINE_STACK")
+  [ "$status" != NONE ] || die "The machine of '$DEPLOYMENT' is already gone." "To bring it back, follow procedures/restore-box.md."
+  if [ "${OPT_no_final_backup:-}" != yes ]; then
+    [ "$status" = CREATE_COMPLETE ] ||
+      die "The machine is in a broken state, so no last backup can be taken." "To destroy it as it is, add --no-final-backup. Whatever changed since the last backup will be lost."
+    say "Taking a last backup, so nothing recent is lost..."
+    need_box
+    box_sudo team-box-backup ||
+      die "The last backup failed, so the machine was left alone." "Fix the cause above, or add --no-final-backup to destroy it anyway. Whatever changed since the last good backup will be lost."
+  fi
+  destroy_machine
+  say ""
+  say "The machine and its data volume are gone."
+  say "The backups, the password, the settings and the address $ADDRESS are kept."
+  say "To bring the box back, follow procedures/restore-box.md."
+
+elif [ "${OPT_everything:-}" = yes ] && [ "${OPT_machine:-}" != yes ]; then
+  [ "${OPT_confirm:-}" = "$DEPLOYMENT" ] ||
+    die "Destroying everything needs the deployment's name typed out, and it did not match." \
+      "Ask the admin to type the name of the deployment, and pass exactly what they typed as --confirm. The name is '$DEPLOYMENT'."
+  say "Destroying everything of '$DEPLOYMENT' in account $ACCOUNT, region $REGION."
+  destroy_everything
+  say "Checking that nothing is left..."
+  left=""
+  for _ in 1 2 3 4 5 6; do
+    left=$(leftovers)
+    [ -z "$left" ] && break
+    sleep 20
+  done
+  if [ -n "$left" ]; then
+    say "$left"
+    die "These things still carry the tag $TAG_KEY=$DEPLOYMENT." "Run the same command again. If they remain, remove them in the AWS console; each line above names one."
+  fi
+  say ""
+  say "Nothing tagged $TAG_KEY=$DEPLOYMENT remains in account $ACCOUNT."
+  say "Both stacks are gone: $BASE_STACK and $MACHINE_STACK."
+
+else
+  die "Say which: --machine or --everything." "procedures/teardown.md explains the difference."
+fi

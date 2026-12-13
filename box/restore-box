@@ -1,0 +1,75 @@
+#!/bin/bash
+# Run by provision in restore mode. Recreates the users exactly as the last
+# system backup recorded them, puts the SSH host keys back, and restores every
+# home from its latest backup.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+load_backup_env
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+restic restore latest --host "$DEPLOYMENT" --tag system --target "$work" >/dev/null
+sys=$work$VAR/system
+[ -f "$sys/passwd" ] || die "the system backup holds no user list"
+
+# Only people are recreated. System accounts belong to the fresh image.
+is_person() {
+  [ "$1" -ge 1000 ] && [ "$1" -lt 60000 ]
+}
+
+while IFS=: read -r name _ gid _; do
+  is_person "$gid" || continue
+  getent group "$name" >/dev/null || groupadd -g "$gid" "$name"
+done < "$sys/group"
+
+people=()
+while IFS=: read -r name _ uid gid gecos home shell; do
+  is_person "$uid" || continue
+  getent passwd "$name" >/dev/null || useradd -M -N -u "$uid" -g "$gid" -c "$gecos" -d "$home" -s "$shell" "$name"
+  people+=("$name")
+done < "$sys/passwd"
+
+# Password hashes and ageing, line for line.
+awk -F: 'NR == FNR { saved[$1] = $0; next } ($1 in saved) { print saved[$1]; next } { print }' \
+  "$sys/shadow" /etc/shadow > "$work/shadow"
+install -m 640 -o root -g shadow "$work/shadow" /etc/shadow
+install -m 644 "$sys/subuid" /etc/subuid
+install -m 644 "$sys/subgid" /etc/subgid
+
+# Memberships, such as the admins in sudo.
+while IFS=: read -r group _ _ members; do
+  getent group "$group" >/dev/null || continue
+  for member in ${members//,/ }; do
+    for name in "${people[@]}"; do
+      [ "$name" = "$member" ] && gpasswd -a "$member" "$group" >/dev/null
+    done
+  done
+done < "$sys/group"
+
+# Same host keys, so nobody sees a warning when they connect.
+install -m 600 "$sys"/ssh/ssh_host_*_key /etc/ssh/
+install -m 644 "$sys"/ssh/ssh_host_*_key.pub /etc/ssh/
+install -m 644 "$sys/quotas" "$STATE/quotas"
+
+for name in "${people[@]}"; do
+  echo "restoring $name"
+  btrfs subvolume create "$HOMES/$name" >/dev/null
+  if restic snapshots --json --host "$DEPLOYMENT" | python3 /opt/team-box/snapshots.py latest "user:$name" >/dev/null; then
+    restic restore "latest:/home/$name" --host "$DEPLOYMENT" --tag "user:$name" --target "$HOMES/$name" >/dev/null
+  else
+    echo "no backup of $name exists; their home starts empty"
+    cp -aT /etc/skel "$HOMES/$name"
+    chown -R "$name:$(id -gn "$name")" "$HOMES/$name"
+  fi
+  if [ "$(stat -c %U "$HOMES/$name")" != "$name" ]; then
+    chown "$name:$(id -gn "$name")" "$HOMES/$name"
+    chmod 700 "$HOMES/$name"
+  fi
+  make_snapshot_dir "$name"
+done
+
+apply_quotas
+write_btrbk_conf

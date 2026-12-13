@@ -1,0 +1,187 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  team-box machine: the instance and its data volume. Deleting this stack
+  destroys the machine and keeps everything in the base stack.
+
+Parameters:
+  Deployment:
+    Type: String
+  Mode:
+    Type: String
+    AllowedValues: [fresh, restore]
+    Description: fresh builds an empty box; restore rebuilds users and homes from the backup.
+  Image:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Description: The public parameter Debian publishes for its current Debian 13 image.
+  InstanceType:
+    Type: String
+  VolumeSize:
+    Type: Number
+  Interface:
+    Type: String
+  Zone:
+    Type: AWS::EC2::AvailabilityZone::Name
+  BoxProfile:
+    Type: String
+  Bucket:
+    Type: String
+  BackupPassword:
+    Type: String
+    NoEcho: true
+  PayloadUrl:
+    Type: String
+    NoEcho: true
+    Description: A short-lived link to the box's files, fetched once at first boot.
+  AdminUser:
+    Type: String
+    Default: ''
+  AdminKey:
+    Type: String
+    Default: ''
+  DefaultQuota:
+    Type: String
+    Default: none
+  RepoVersion:
+    Type: String
+  ReadyTimeout:
+    Type: Number
+    Default: 1800
+    Description: Seconds to wait for the box to say it is ready.
+
+Resources:
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      AvailabilityZone: !Ref Zone
+      Size: !Ref VolumeSize
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Deployment}-data'
+
+  ReadyHandle:
+    Type: AWS::CloudFormation::WaitConditionHandle
+
+  Launch:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref Image
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Name: !Ref BoxProfile
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            NetworkInterfaceId: !Ref Interface
+        UserData:
+          Fn::Base64: !Sub
+            - |
+              #cloud-config
+              # No default account: the image's `admin` user is never made.
+              users: []
+              hostname: ${Deployment}
+              preserve_hostname: false
+              # Before any account exists, only root may reach the instance
+              # metadata address. The box's files make the rule permanent.
+              bootcmd:
+                - [sh, -c, 'command -v nft >/dev/null || (apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install nftables)']
+                - [sh, -c, 'nft list table inet team_box >/dev/null 2>&1 || nft -f /etc/team-box/metadata.nft']
+              write_files:
+                - path: /etc/team-box/metadata.nft
+                  permissions: '0644'
+                  content: |
+                    table inet team_box {
+                      chain output {
+                        type filter hook output priority 0; policy accept;
+                        ip daddr 169.254.169.254 meta skuid != 0 reject
+                        ip6 daddr fd00:ec2::254 meta skuid != 0 reject
+                      }
+                    }
+                - path: /etc/team-box/provision.env
+                  permissions: '0600'
+                  content: |
+                    DEPLOYMENT='${Deployment}'
+                    MODE='${Mode}'
+                    DATA_DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VolumeSerial}'
+                    RESTIC_REPOSITORY='s3:https://s3.${AWS::Region}.amazonaws.com/${Bucket}/restic'
+                    RESTIC_PASSWORD='${BackupPassword}'
+                    ADMIN_USER='${AdminUser}'
+                    ADMIN_KEY='${AdminKey}'
+                    DEFAULT_QUOTA='${DefaultQuota}'
+                    VERSION='${RepoVersion}'
+                    PAYLOAD_URL='${PayloadUrl}'
+                    REPORT_URL='${ReadyHandle}'
+                - path: /var/lib/team-box/bootstrap
+                  permissions: '0700'
+                  content: |
+                    #!/bin/bash
+                    # Fetches the box's files, runs their provision script and
+                    # reports the result to the address setup is waiting on.
+                    set -u
+                    . /etc/team-box/provision.env
+                    log=/var/log/team-box-provision.log
+                    install -m 600 /dev/null "$log"
+                    (
+                      set -e
+                      mkdir -p /opt/team-box
+                      python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$PAYLOAD_URL" /var/lib/team-box/box.tar.gz
+                      tar -xzf /var/lib/team-box/box.tar.gz -C /opt/team-box --no-same-owner
+                      # The files arrive with whatever owner and mode they had
+                      # where they were packed. Root owns them here.
+                      chown -R root:root /opt/team-box
+                      find /opt/team-box -type d -exec chmod 755 {} +
+                      find /opt/team-box -type f -exec chmod 644 {} +
+                      rm -f /var/lib/team-box/box.tar.gz
+                      bash /opt/team-box/provision
+                    ) > "$log" 2>&1
+                    code=$?
+                    if [ "$code" -eq 0 ]; then status=SUCCESS; else status=FAILURE; fi
+                    python3 - "$REPORT_URL" "$status" "$log" <<'PY'
+                    import json, sys, urllib.request
+                    url, status, log = sys.argv[1:4]
+                    try:
+                        lines = [l.strip() for l in open(log, errors="replace") if l.strip()]
+                    except OSError:
+                        lines = []
+                    reason = "ready" if status == "SUCCESS" else " | ".join(lines[-6:])[-900:]
+                    body = json.dumps({"Status": status, "Reason": reason or "no output", "UniqueId": "box", "Data": status}).encode()
+                    req = urllib.request.Request(url, data=body, method="PUT", headers={"Content-Type": ""})
+                    urllib.request.urlopen(req, timeout=30)
+                    PY
+                    shred -u /etc/team-box/provision.env 2>/dev/null || rm -f /etc/team-box/provision.env
+                    exit "$code"
+              runcmd:
+                - [bash, /var/lib/team-box/bootstrap]
+            - VolumeSerial: !Join ['', !Split ['-', !Ref DataVolume]]
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Launch
+        Version: !GetAtt Launch.LatestVersionNumber
+      PropagateTagsToVolumeOnCreation: true
+      Volumes:
+        - Device: /dev/sdf
+          VolumeId: !Ref DataVolume
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  Ready:
+    Type: AWS::CloudFormation::WaitCondition
+    DependsOn: Instance
+    Properties:
+      Handle: !Ref ReadyHandle
+      Timeout: !Ref ReadyTimeout
+      Count: 1
+
+Outputs:
+  Instance:
+    Value: !Ref Instance

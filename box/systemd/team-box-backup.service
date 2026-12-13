@@ -1,0 +1,8 @@
+[Unit]
+Description=team-box: snapshot every home and back it up
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team-box-backup

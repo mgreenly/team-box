@@ -1,0 +1,249 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  team-box base: everything that outlives the machine. The network, the
+  address, the backup bucket, the backup password, the box's role and the
+  deployment's settings. Deleting the machine stack leaves all of this in
+  place, so the box can be restored.
+
+Parameters:
+  Deployment:
+    Type: String
+    AllowedPattern: '^[a-z][a-z0-9-]{1,30}$'
+  AdminUser:
+    Type: String
+  AdminKey:
+    Type: String
+  InstanceType:
+    Type: String
+  VolumeSize:
+    Type: Number
+    MinValue: 1
+  SshRange:
+    Type: String
+  DefaultQuota:
+    Type: String
+    Default: none
+  Domain:
+    Type: String
+    Default: ''
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: The zone to create the record in. Empty when the account holds no zone for the domain.
+  RepoVersion:
+    Type: String
+
+Conditions:
+  CreateRecord: !Not [!Equals [!Ref HostedZoneId, '']]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.77.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.77.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+
+  SubnetRoute:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref RouteTable
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${Deployment}: SSH only'
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SshRange
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  # The machine is launched on this interface. It carries the public address
+  # from the first moment of boot and keeps it across rebuilds.
+  Interface:
+    Type: AWS::EC2::NetworkInterface
+    Properties:
+      SubnetId: !Ref Subnet
+      GroupSet:
+        - !Ref SecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Ref Deployment
+
+  AddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      NetworkInterfaceId: !Ref Interface
+
+  Record:
+    Type: AWS::Route53::RecordSet
+    Condition: CreateRecord
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref Domain
+      Type: A
+      TTL: '300'
+      ResourceRecords:
+        - !Ref Address
+
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: remove-hidden-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            ExpiredObjectDeleteMarker: true
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  BackupPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub 'team-box/${Deployment}/backup-password'
+      Description: !Sub 'Password of the backup repository of ${Deployment}.'
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+
+  # The box may read, write and delete objects of the backup repository. It
+  # may not delete object versions, so a delete from the box only hides data.
+  BoxRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: backup-repository
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub '${Bucket.Arn}/restic/*'
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt Bucket.Arn
+
+  BoxProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref BoxRole
+
+  Settings:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/team-box/${Deployment}/settings'
+      Description: !Sub 'What ${Deployment} was built with. Read by the team-box scripts.'
+      Type: String
+      Value: !Sub |
+        deployment=${Deployment}
+        admin_user=${AdminUser}
+        admin_key=${AdminKey}
+        instance_type=${InstanceType}
+        volume_size=${VolumeSize}
+        ssh_range=${SshRange}
+        default_quota=${DefaultQuota}
+        domain=${Domain}
+        hosted_zone=${HostedZoneId}
+        version=${RepoVersion}
+
+Outputs:
+  Address:
+    Value: !Ref Address
+  Bucket:
+    Value: !Ref Bucket
+  Interface:
+    Value: !Ref Interface
+  Subnet:
+    Value: !Ref Subnet
+  Zone:
+    Value: !GetAtt Subnet.AvailabilityZone
+  BoxProfile:
+    Value: !Ref BoxProfile
+  BoxRole:
+    Value: !GetAtt BoxRole.Arn
+  PasswordSecret:
+    Value: !Ref BackupPassword

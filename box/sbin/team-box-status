@@ -1,0 +1,53 @@
+#!/bin/bash
+# Show each user's latest local snapshot and latest backup, and flag any that
+# are overdue. Runs are hourly, so anything older than two hours is overdue.
+# Exits 3 when something is overdue.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+load_backup_env
+
+overdue_after=7200
+now=$(date -u +%s)
+newest=$(restic snapshots --json --host "$DEPLOYMENT" | python3 /opt/team-box/snapshots.py newest)
+
+# Seconds since 1970 of the newest backup with a tag, or nothing.
+backup_time() {
+  awk -v tag="$1" '$4 == tag { print $3 }' <<< "$newest"
+}
+
+show() {
+  if [ -n "$1" ]; then date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'; else echo "never"; fi
+}
+
+late() {
+  [ -z "$1" ] || [ $((now - $1)) -gt "$overdue_after" ]
+}
+
+bad=0
+printf '%-20s %-22s %-22s %s\n' USER 'LATEST SNAPSHOT' 'LATEST BACKUP' STATE
+for name in $(box_users); do
+  snapshot=$(latest_snapshot "$name" || true)
+  taken=""
+  [ -n "$snapshot" ] && taken=$(snapshot_time "$snapshot")
+  backed=$(backup_time "user:$name")
+  state=ok
+  late "$taken" && state="SNAPSHOT OVERDUE"
+  late "$backed" && state="BACKUP OVERDUE"
+  late "$taken" && late "$backed" && state="SNAPSHOT AND BACKUP OVERDUE"
+  [ "$state" = ok ] || bad=1
+  printf '%-20s %-22s %-22s %s\n' "$name" "$(show "$taken")" "$(show "$backed")" "$state"
+done
+
+backed=$(backup_time system)
+state=ok
+late "$backed" && { state="BACKUP OVERDUE"; bad=1; }
+printf '%-20s %-22s %-22s %s\n' "(users and keys)" "-" "$(show "$backed")" "$state"
+
+if systemctl is-failed --quiet team-box-backup.service; then
+  echo "the last snapshot and backup run failed; see: journalctl -u team-box-backup.service"
+  bad=1
+fi
+
+[ "$bad" -eq 0 ] || exit 3

@@ -1,0 +1,53 @@
+#!/bin/bash
+# One run: snapshot every home, back each snapshot up to the repository, back
+# up what a rebuild needs to recreate the users, then drop what the retention
+# rules no longer keep. Started hourly by a timer, and by hand at any time.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+load_backup_env
+
+# One run at a time. A second run waits for the first.
+exec 9> /run/team-box-backup.lock
+flock 9
+
+failed=0
+
+btrbk -q run || { echo "the snapshot run reported a problem" >&2; failed=1; }
+
+# Each backup reads from the snapshot, never the live home. The snapshot is
+# shown at /home/<user> inside a private mount namespace, so the path is the
+# same every run and restic only re-reads files that changed.
+for name in $(box_users); do
+  snapshot=$(latest_snapshot "$name") || { echo "$name has no snapshot to back up" >&2; failed=1; continue; }
+  # shellcheck disable=SC2016
+  unshare -m bash -c '
+    mount --bind "$1" "/home/$2" &&
+    exec restic backup --quiet --host "$3" --tag "user:$2" \
+      --exclude-file /etc/team-box/excludes --exclude-if-present .nobackup --exclude-caches \
+      "/home/$2"
+  ' _ "$snapshot" "$name" "$DEPLOYMENT" || { echo "the backup of $name reported a problem" >&2; failed=1; }
+done
+
+# What a rebuild needs to recreate the users exactly.
+system=$VAR/system
+install -d -m 700 "$system" "$system/ssh"
+cp -p /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/subuid /etc/subgid "$STATE/quotas" "$system/"
+cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$system/ssh/"
+restic backup --quiet --host "$DEPLOYMENT" --tag system "$system" || { echo "the system backup reported a problem" >&2; failed=1; }
+
+# Everything from the last day is kept as well, so a backup started by hand is
+# not dropped by the next hourly run.
+restic forget --quiet --host "$DEPLOYMENT" --keep-within 1d \
+  --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12 || failed=1
+
+# Reclaim space once a day.
+today=$(date -u +%F)
+if [ "$(cat "$VAR/last-prune" 2>/dev/null || true)" != "$today" ]; then
+  if restic prune --quiet; then echo "$today" > "$VAR/last-prune"; else failed=1; fi
+fi
+
+team-box-usage || true
+
+[ "$failed" -eq 0 ] || die "the run finished with problems; see above"

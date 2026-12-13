@@ -1,0 +1,50 @@
+#!/bin/bash
+# Add a user to the box. Their home is its own subvolume, and the next
+# snapshot and backup run covers it with no other change.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+usage() {
+  echo "usage: team-box-add-user [--admin] [--quota SIZE|none] USERNAME 'SSH PUBLIC KEY'" >&2
+  exit 2
+}
+
+admin=no
+quota=$DEFAULT_QUOTA
+while [ $# -gt 0 ]; do
+  case $1 in
+    --admin) admin=yes; shift ;;
+    --quota) [ $# -ge 2 ] || usage; quota=$2; shift 2 ;;
+    --*) usage ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 2 ] || usage
+name=$1
+key=$2
+
+need_root
+valid_username "$name" || die "a username starts with a letter and holds only lowercase letters, digits and dashes"
+valid_quota "$quota" || die "a quota is a number followed by K, M, G or T, such as 20G, or the word none"
+id -u "$name" >/dev/null 2>&1 && die "the user $name already exists"
+[ -e "$HOMES/$name" ] && die "$HOMES/$name already exists"
+echo "$key" | ssh-keygen -l -f - >/dev/null 2>&1 || die "that is not a valid SSH public key"
+
+btrfs subvolume create "$HOMES/$name" >/dev/null
+useradd -M -U -d "/home/$name" -s /bin/bash "$name"
+cp -aT /etc/skel "$HOMES/$name"
+install -d -m 700 "$HOMES/$name/.ssh"
+echo "$key" > "$HOMES/$name/.ssh/authorized_keys"
+chmod 600 "$HOMES/$name/.ssh/authorized_keys"
+chown -R "$name:$name" "$HOMES/$name"
+chmod 700 "$HOMES/$name"
+link_skill "$name"
+
+[ "$admin" = yes ] && usermod -aG sudo "$name"
+set_quota "$name" "$quota"
+make_snapshot_dir "$name"
+write_btrbk_conf
+team-box-usage
+
+echo "added $name (admin: $admin, quota: $quota)"

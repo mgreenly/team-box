@@ -1,0 +1,219 @@
+#!/bin/bash
+# Prove that snapshots, backup and restore work, with a test user and a known
+# file. The test user and its data are removed at the end.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/verify --profile NAME [--region NAME] [--deployment NAME] [options]
+
+  --skip-rebuild   leave out the third proof, which destroys and rebuilds the machine
+  --as NAME        the admin to connect as, default the first admin
+  --ssh-key FILE   the private key to connect with, when it is not SSH's default
+
+Proves:
+  1. a user restores a file from a local snapshot, without root
+  2. a user's home is restored from the backup to a point before a change
+  3. the machine is destroyed and the box restored from the account alone
+and checks the box's safeguards along the way.
+TXT
+  exit 2
+}
+
+parse "profile region deployment as ssh-key" "skip-rebuild" "$@"
+begin
+load_settings
+need_box
+
+tester=tbverify
+admin=${OPT_as:-$SET_admin_user}
+failures=0
+
+pass() {
+  say "  pass  $1"
+}
+
+fail() {
+  say "  FAIL  $1"
+  failures=$((failures + 1))
+}
+
+# check "what is proven" command...   passes when the command succeeds
+check() {
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then pass "$what"; else fail "$what"; fi
+}
+
+# The same, passing when the command fails.
+check_not() {
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then fail "$what"; else pass "$what"; fi
+}
+
+as_tester() {
+  SSH_IDENTITY=$WORK/tester box_ssh "$tester" "$1"
+}
+
+backup() {
+  box_sudo team-box-backup || die "A snapshot and backup run failed on the box. Its reason is above." "Follow procedures/status.md, fix the cause, and run verify again."
+}
+
+remove_tester() {
+  box_sudo "id -u $tester" > /dev/null 2>&1 || return 0
+  box_sudo "team-box-remove-user $tester" > /dev/null
+  # The record of users in the backup must forget the test user too.
+  box_sudo team-box-backup
+}
+
+say "Verifying '$DEPLOYMENT' at $ADDRESS."
+say ""
+
+# ------------------------------------------------------------------ prepare
+
+remove_tester
+ssh-keygen -q -t ed25519 -N '' -C team-box-verify -f "$WORK/tester"
+box_sudo "team-box-add-user $(quoted "$tester" "$(cat "$WORK/tester.pub")")" > /dev/null ||
+  die "The box could not add the test user. Its reason is above."
+trap 'remove_tester > /dev/null 2>&1 || true; rm -rf "${WORK:?}"' EXIT
+
+as_tester '
+  mkdir -p project/.git project/node_modules skipped .cache
+  echo one > known.txt
+  echo kept > project/.git/config
+  echo rebuilt > project/node_modules/module.js
+  echo skipped > skipped/data
+  touch skipped/.nobackup
+  echo cached > .cache/data
+'
+backup
+before_change=$(box_ssh "$admin" "date -u +%Y-%m-%dT%H:%M:%S")
+sleep 2
+as_tester 'echo two > known.txt; echo new > later.txt'
+
+# ------------------------------------------------------------------ proof 1
+
+say "Proof 1: a user restores a file from a local snapshot, without root"
+check "the test user finds their snapshot and copies the known file out of it" as_tester '
+  snapshot=$(ls -d /data/snapshots/$USER/*/ | tail -n 1)
+  cp -a "$snapshot/known.txt" ~/known.restored
+  [ "$(cat ~/known.restored)" = one ] && [ "$(cat ~/known.txt)" = two ]
+'
+check "the snapshot holds the folders the backup leaves out, and .git" as_tester '
+  snapshot=$(ls -d /data/snapshots/$USER/*/ | tail -n 1)
+  [ -f "$snapshot/project/node_modules/module.js" ] && [ -f "$snapshot/skipped/data" ] &&
+    [ -f "$snapshot/.cache/data" ] && [ -f "$snapshot/project/.git/config" ]
+'
+say ""
+
+# ---------------------------------------------------------------- safeguards
+
+say "Safeguards"
+check "the test user has no root rights" as_tester '! sudo -n true'
+check "a user who is not root cannot reach the instance metadata, so not the role credentials" as_tester '
+  ! curl -s -m 5 -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token &&
+  ! curl -s -m 5 http://169.254.169.254/latest/meta-data/
+'
+check "root can reach it, so the block is the firewall rule" box_sudo \
+  'curl -s -f -m 5 -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token'
+check "a user who is not root cannot read the backup password" as_tester '
+  ! cat /etc/team-box/backup.env && ! cat /var/lib/cloud/instance/user-data.txt &&
+  ! cat /var/log/team-box-provision.log && ! ls /var/lib/team-box/system
+'
+check "a user cannot change the box's own files" as_tester '
+  [ -z "$(find /opt/team-box /usr/local/sbin /etc/team-box /etc/btrbk /etc/systemd/system/team-box-* \( ! -user root -o -perm /022 \) ! -type l 2>/dev/null)" ] &&
+  ! touch /opt/team-box/lib.sh
+'
+check "a user cannot read another user's snapshots" as_tester "! ls /data/snapshots/$admin/"
+check "a user cannot read another user's home" as_tester "! ls /home/$admin/"
+
+listing=$(box_sudo "team-box-restic ls --host $DEPLOYMENT --tag user:$tester latest")
+check ".git is in the backup" grep -q "/home/$tester/project/.git/config" <<< "$listing"
+check_not "a dependency folder is not in the backup" grep -q "node_modules/module.js" <<< "$listing"
+check_not "a cache folder is not in the backup" grep -q "/home/$tester/.cache/data" <<< "$listing"
+check_not "a folder holding .nobackup is not in the backup" grep -q "/home/$tester/skipped/data" <<< "$listing"
+
+# A delete made with the box's own credentials only hides data.
+box_sudo "team-box-restic backup --quiet --host $DEPLOYMENT --tag verify-delete /etc/hostname"
+doomed=$(box_sudo "team-box-restic snapshots --json --host $DEPLOYMENT --tag verify-delete" | grep -o '"id":"[0-9a-f]*"' | head -n 1 | cut -d'"' -f4)
+box_sudo "team-box-restic forget --quiet $doomed"
+versions=$(aws_ s3api list-object-versions --bucket "$BUCKET" --prefix "restic/snapshots/$doomed" \
+  --query '[length(Versions || `[]`), length(DeleteMarkers || `[]`), Versions[0].VersionId]')
+read -r kept markers version <<< "$versions"
+if [ "$kept" = 1 ] && [ "$markers" = 1 ] &&
+  aws_ s3api head-object --bucket "$BUCKET" --key "restic/snapshots/$doomed" --version-id "$version" > /dev/null 2>&1; then
+  pass "after the box deleted an object from the bucket, its earlier version is still there"
+else
+  fail "after the box deleted an object from the bucket, its earlier version is still there"
+fi
+# Tidy up: this version would otherwise wait 30 days for the lifecycle rule.
+aws_ s3api delete-object --bucket "$BUCKET" --key "restic/snapshots/$doomed" --version-id "$version" > /dev/null || true
+
+denied=$(aws_ iam simulate-principal-policy --policy-source-arn "$(stack_output "$BASE_STACK" BoxRole)" \
+  --action-names s3:DeleteObjectVersion s3:DeleteBucket s3:PutLifecycleConfiguration s3:PutBucketVersioning \
+  --resource-arns "arn:aws:s3:::$BUCKET" "arn:aws:s3:::$BUCKET/restic/x" \
+  --query "length(EvaluationResults[?EvalDecision == 'allowed'])")
+if [ "$denied" = 0 ]; then
+  pass "the box's role may not delete versions, the bucket, or change how long versions are kept"
+else
+  fail "the box's role may not delete versions, the bucket, or change how long versions are kept"
+fi
+say ""
+
+# ------------------------------------------------------------------ proof 2
+
+say "Proof 2: a user's home is restored from the backup to a point before a change"
+backup
+box_sudo "team-box-restore-user $tester $before_change" > /dev/null ||
+  die "The restore of the test user failed. Its reason is above."
+check "the known file is as it was before the change" as_tester '[ "$(cat ~/known.txt)" = one ]'
+check "a file created after that point did not survive" as_tester '[ ! -e ~/later.txt ]'
+check "the test user owns their restored files" as_tester \
+  '[ "$(stat -c %U ~)" = "$USER" ] && [ "$(stat -c %U ~/known.txt)" = "$USER" ] && [ "$(stat -c %a ~)" = 700 ]'
+check "the replaced home was kept aside, and is deleted on confirmation" box_sudo "team-box-restore-user --confirm $tester"
+say ""
+
+# ------------------------------------------------------------------ proof 3
+
+if [ "${OPT_skip_rebuild:-}" = yes ]; then
+  say "Proof 3: left out, as asked"
+else
+  say "Proof 3: the machine is destroyed and the box restored from the account alone"
+  uid_before=$(as_tester 'id -u')
+  as_tester 'echo survives > before-rebuild.txt'
+  backup
+  destroy_machine
+  if ! build_machine restore; then
+    trap 'rm -rf "${WORK:?}"' EXIT
+    die "The box could not be rebuilt. The reason is above." \
+      "The failed machine is left in place for you to look at, and the backups are untouched. Follow procedures/teardown.md to destroy the machine, then procedures/restore-box.md. The test user '$tester' is still in the backups: once the box is back, run verify again and it will remove it."
+  fi
+  # From here a changed or unknown host key is an error, not a question.
+  SSH_STRICT=yes
+  check "an admin connects with no host key warning" box_ssh "$admin" true
+  check "a user connects with no host key warning" as_tester true
+  check "the user's files are back" as_tester '[ "$(cat ~/known.txt)" = one ] && [ "$(cat ~/before-rebuild.txt)" = survives ]'
+  check "the user has the same user number and owns their files" as_tester \
+    "[ \"\$(id -u)\" = $uid_before ] && [ \"\$(stat -c %U ~/known.txt)\" = \"\$USER\" ] && [ \"\$(stat -c %U ~)\" = \"\$USER\" ]"
+  check "the admin still has admin rights" box_sudo true
+  check "snapshots and backups run on the rebuilt box" box_sudo team-box-backup
+  check "the address is the same" [ "$ADDRESS" = "$(stack_output "$BASE_STACK" Address)" ]
+fi
+say ""
+
+# ------------------------------------------------------------------ clean up
+
+say "Removing the test user and its data..."
+remove_tester > /dev/null
+trap 'rm -rf "${WORK:?}"' EXIT
+check_not "the test user is gone" box_sudo "id -u $tester"
+
+say ""
+if [ "$failures" -eq 0 ]; then
+  say "Verified: every check passed."
+else
+  die "$failures check(s) failed; they are marked FAIL above." "Do not rely on this box's backups until this is understood. Follow procedures/status.md, and keep the output above."
+fi

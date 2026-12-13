@@ -1,0 +1,64 @@
+#!/bin/bash
+# Rebuild a destroyed or lost machine from the account alone, and restore
+# the users and every home from the latest backup.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/restore-box --profile NAME [--region NAME] [--deployment NAME] [options]
+
+  --admin-user NAME  also add this admin, for someone who had no account on the box
+  --admin-key KEY    that admin's SSH public key: the key text, or the path of a .pub file
+  --keep-failed      leave a failed rebuild in place, to look at what went wrong
+TXT
+  exit 2
+}
+
+parse "profile region deployment admin-user admin-key" "keep-failed" "$@"
+begin
+load_settings
+
+admin_user=${OPT_admin_user:-}
+admin_key=${OPT_admin_key:-}
+if [ -n "$admin_user" ] || [ -n "$admin_key" ]; then
+  [ -n "$admin_user" ] && [ -n "$admin_key" ] || die "--admin-user and --admin-key go together." "Give both, or neither."
+  [[ $admin_user =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "'$admin_user' cannot be a username."
+  [ -f "$admin_key" ] && admin_key=$(head -n 1 "$admin_key")
+  echo "$admin_key" | ssh-keygen -l -f - > /dev/null 2>&1 || die "That does not look like an SSH public key."
+  read -r key_type key_body _ <<< "$admin_key"
+  admin_key="$key_type $key_body"
+fi
+
+case $(stack_status "$MACHINE_STACK") in
+  NONE) ;;
+  CREATE_COMPLETE)
+    die "The machine of '$DEPLOYMENT' exists. Restoring the box is for when it is gone." \
+      "To see how it is doing, follow procedures/status.md. To rebuild it anyway, first destroy the machine with procedures/teardown.md."
+    ;;
+  *)
+    die "The machine of '$DEPLOYMENT' is in a broken state." "Destroy the machine with procedures/teardown.md, then run this again."
+    ;;
+esac
+
+say "Restoring '$DEPLOYMENT' in account $ACCOUNT, region $REGION."
+if [ "$SET_version" != "$(repo_version)" ]; then
+  say ""
+  say "Note: this deployment was set up with version $SET_version of this repo."
+  say "This checkout is version $(repo_version), and the machine will be built with it."
+fi
+say ""
+
+if ! build_machine restore "$admin_user" "$admin_key"; then
+  if [ "${OPT_keep_failed:-}" = yes ]; then
+    die "The rebuild failed." "The failed machine was left in place because of --keep-failed. Destroy it with procedures/teardown.md before trying again."
+  fi
+  destroy_machine
+  die "The rebuild failed. The reason is above." "The failed machine was removed; the backups are untouched. Fix the cause and run this again."
+fi
+
+say ""
+say "The box is back at the same address: $ADDRESS"
+say "The users, their files and the box's SSH identity are as they were at the last backup."
+say "To check it, follow procedures/status.md."

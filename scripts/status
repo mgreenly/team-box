@@ -1,0 +1,51 @@
+#!/bin/bash
+# Show the state of a deployment: what exists in the account, and each
+# user's latest snapshot and backup.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/status --profile NAME [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE]
+TXT
+  exit 2
+}
+
+parse "profile region deployment as ssh-key" "" "$@"
+begin
+load_settings
+
+machine=$(stack_status "$MACHINE_STACK")
+say "Deployment:  $DEPLOYMENT (account $ACCOUNT, region $REGION)"
+say "Address:     $ADDRESS"
+[ -z "$SET_domain" ] || say "Name:        $SET_domain"
+say "Set up with: version $SET_version of this repo"
+case $machine in
+  CREATE_COMPLETE)
+    say "Machine:     running, built with version $(stack_parameter "$MACHINE_STACK" RepoVersion)"
+    ;;
+  NONE)
+    say "Machine:     none. The backups, password, settings and address are kept."
+    say ""
+    say "To bring the box back, follow procedures/restore-box.md."
+    exit 0
+    ;;
+  *)
+    say "Machine:     in the state $machine"
+    say ""
+    die "The machine is not in a working state." "If a build or restore is still running, wait and look again. Otherwise follow procedures/teardown.md to destroy the machine, then procedures/restore-box.md."
+    ;;
+esac
+[ "$SET_version" = "$(repo_version)" ] || say "This checkout: version $(repo_version)"
+say ""
+
+need_box
+code=0
+box_sudo team-box-status || code=$?
+say ""
+case $code in
+  0) say "Every home has a recent snapshot and backup." ;;
+  3) die "Something is overdue. The lines above marked OVERDUE say what." "Run scripts/backup-now with the same options. If it fails, its message says why." ;;
+  *) die "The box could not report its state." ;;
+esac

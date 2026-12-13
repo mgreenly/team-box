@@ -1,0 +1,6 @@
+[Unit]
+Description=team-box: write each user's space use where they can read it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team-box-usage
