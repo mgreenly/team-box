@@ -35,6 +35,10 @@ system=$VAR/system
 install -d -m 700 "$system" "$system/ssh"
 cp -p /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/subuid /etc/subgid "$STATE/quotas" "$system/"
 cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$system/ssh/"
+# Who has an invite pending, so a restore can say who must be invited again.
+rm -rf "${system:?}/invites" "$system/invites-lost"
+cp -a "$INVITES" "$system/invites" 2>/dev/null || mkdir "$system/invites"
+[ -f "$INVITES_LOST" ] && cp -p "$INVITES_LOST" "$system/invites-lost"
 restic backup --quiet --host "$DEPLOYMENT" --tag system "$system" || { echo "the system backup reported a problem" >&2; failed=1; }
 
 # Everything from the last day is kept as well, so a backup started by hand is

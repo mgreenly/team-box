@@ -11,6 +11,8 @@ It needs only the AWS profile and the deployment name. Anyone with access to the
 - Every home, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
 - The box's SSH identity, so nobody gets a warning when they connect.
 
+Invites do not come back. No password works on the restored box, and a user whose invite was still pending at the backup has to be invited again, with a new password. Any key they sent with the old password is removed, since it was never proven. `scripts/status` names them under INVITES.
+
 Local snapshots do not come back. They lived on the lost data volume; new ones start with the rebuilt box.
 
 ## 1. Look first
@@ -48,6 +50,8 @@ scripts/status --profile NAME
 ```
 
 Every user should be listed with a fresh snapshot and backup. Have a user connect and look at their files.
+
+If it lists users under INVITES whose invite ended with the restore, tell the admin who they are, and invite each again with [add-user.md](add-user.md).
 
 ## When it fails
 

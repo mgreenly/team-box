@@ -10,6 +10,8 @@ Every script here takes `--profile NAME`, plus `--region NAME` if the profile na
 
 The home becomes exactly what it was at the chosen backup. **Everything the user created or changed after that moment is gone from their home.** The home being replaced is not deleted: it is kept aside until the admin confirms the restore or undoes it.
 
+That includes the user's SSH keys, which live in their home. A key added after the chosen time stops working, and a key removed after it works again. If the user cannot sign in after a restore, invite them again with [add-user.md](add-user.md). The further back the restore goes, the more of this there is: the admin chooses the time knowing it.
+
 Backups leave out what can be rebuilt, such as caches and dependency folders, and any folder the user marked with a `.nobackup` file. Those come back empty or not at all.
 
 ## 1. Choose the time

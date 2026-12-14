@@ -1,0 +1,26 @@
+#!/bin/bash
+# Lock a user out, for when an invite may have reached the wrong person: lock
+# the password, remove every key and any pending invite, and end every live
+# session. Their home, snapshots and backups are kept. Inviting them again is
+# how they get back in.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+[ $# -eq 1 ] || { echo "usage: team-box-lock-user USERNAME" >&2; exit 2; }
+name=$1
+
+need_root
+valid_username "$name" || die "that is not a username"
+id -u "$name" >/dev/null 2>&1 || die "there is no user $name"
+[ "$name" != "${SUDO_USER:-}" ] || die "you cannot lock yourself out"
+lock_invites
+
+lock_password "$name"
+rm -f "$INVITES/$name"
+forget_lost_invite "$name"
+sync_invites
+clear_keys "$name"
+end_sessions "$name"
+
+echo "locked $name: no password, no key, no session; their home and backups are kept"

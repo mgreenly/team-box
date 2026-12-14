@@ -1,6 +1,6 @@
 #!/bin/bash
-# Prove that snapshots, backup and restore work, with a test user and a known
-# file. The test user and its data are removed at the end.
+# Prove that snapshots, backup, restore and invites work, with test users and a known
+# file. The test users and their data are removed at the end.
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -9,15 +9,16 @@ usage() {
   cat <<TXT
 usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
-  --rebuild        run all three proofs; the third destroys and rebuilds the machine
-  --skip-rebuild   leave out the third proof
+  --rebuild        run all four proofs; the fourth destroys and rebuilds the machine
+  --skip-rebuild   leave out the fourth proof
   --as NAME        the admin to connect as, default the first admin
   --ssh-key FILE   the private key to connect with, when it is not SSH's default
 
 Proves:
   1. a user restores a file from a local snapshot, without root
   2. a user's home is restored from the backup to a point before a change
-  3. the machine is destroyed and the box restored from the account alone
+  3. a new user joins by invite, and invites end, renew and lock as they should
+  4. the machine is destroyed and the box restored from the account alone
 and checks the box's safeguards along the way.
 TXT
   exit 2
@@ -26,7 +27,7 @@ TXT
 parse "profile region deployment as ssh-key" "rebuild skip-rebuild" "$@"
 begin
 if [ "${OPT_rebuild:-}" = "${OPT_skip_rebuild:-}" ]; then
-  die "Say whether the third proof may run: it destroys the machine and rebuilds it from the backups." \
+  die "Say whether the fourth proof may run: it destroys the machine and rebuilds it from the backups." \
     "Add --rebuild once the admin has agreed to that, or --skip-rebuild to run only the first two proofs. procedures/verify.md explains what to tell the admin."
 fi
 load_settings
@@ -68,13 +69,57 @@ backup() {
 }
 
 remove_tester() {
-  box_sudo "id -u $tester" > /dev/null 2>&1 || return 0
-  box_sudo "team-box-remove-user $tester" > /dev/null
-  # The record of users in the backup must forget the test user too.
-  box_sudo team-box-backup
+  local name removed=no
+  for name in "$tester" "$invitee"; do
+    box_sudo "id -u $name" > /dev/null 2>&1 || continue
+    box_sudo "team-box-remove-user $name" > /dev/null
+    removed=yes
+  done
+  # The record of users in the backup must forget the test users too.
+  if [ "$removed" = yes ]; then box_sudo team-box-backup; fi
 }
 
-say "Verifying '$DEPLOYMENT' at $ADDRESS, with the test user '$tester'."
+# The invited test user signs in with a password, which a helper program
+# types, so no person has to.
+invitee=tbinvite
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$TEAM_BOX_PASSWORD"' > "$WORK/askpass"
+chmod 700 "$WORK/askpass"
+
+# by_password PASSWORD SSH-ARGUMENTS...
+by_password() {
+  local password=$1
+  shift
+  # shellcheck disable=SC2086
+  TEAM_BOX_PASSWORD=$password SSH_ASKPASS=$WORK/askpass SSH_ASKPASS_REQUIRE=force \
+    ssh -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no \
+    -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 ${TEAM_BOX_SSH_OPTIONS:-} "$@"
+}
+
+# The invitee's password session, sending what is on stdin.
+invitee_password() {
+  by_password "$1" "$invitee@$ADDRESS"
+}
+
+# The invitee's key session with one of the test keys: as_invitee KEY [COMMAND]
+as_invitee() {
+  SSH_IDENTITY=$WORK/$1 box_ssh "$invitee" "${2:-true}" < /dev/null
+}
+
+# Invite the invitee; prints the password. invite [OPTIONS]
+invite() {
+  box_sudo "team-box-add-user $* $invitee" | awk '$1 == "password:" { print $2 }'
+}
+
+# The output of a command, for checking with grep. Never fails.
+output() {
+  "$@" 2>&1 || true
+}
+
+for key in key1 key2 key3 key4 key5; do
+  ssh-keygen -q -t ed25519 -N '' -C team-box-verify -f "$WORK/$key"
+done
+
+say "Verifying '$DEPLOYMENT' at $ADDRESS, with the test users '$tester' and '$invitee'."
 say ""
 
 # ------------------------------------------------------------------ prepare
@@ -183,11 +228,79 @@ say ""
 
 # ------------------------------------------------------------------ proof 3
 
+say "Proof 3: a new user joins by invite"
+password=$(invite)
+[ -n "$password" ] || die "The box could not invite the test user '$invitee'. Its reason is above."
+check "status lists the pending invite" eval 'grep -q "^$invitee .*waiting for their key" <<< "$(output box_sudo team-box-status)"'
+check "password sign-in is still refused for every other user" \
+  eval 'grep -q "Permission denied (publickey)" <<< "$(output by_password not-the-password "$admin@$ADDRESS" true < /dev/null)"'
+out=$(output by_password "$password" "$invitee@$ADDRESS" 'echo ran-$((6 * 7))' < /dev/null)
+check "a password session cannot run a command" eval '! grep -q ran-42 <<< "$out" && grep -q "cannot run commands" <<< "$out"'
+out=$(printf 'id\n' | output by_password "$password" -tt "$invitee@$ADDRESS")
+check "a password session gets no shell" eval '! grep -q "uid=" <<< "$out" && grep -q "not an SSH public key" <<< "$out"'
+check_not "a password session cannot transfer a file" eval 'echo ls | TEAM_BOX_PASSWORD=$password SSH_ASKPASS=$WORK/askpass SSH_ASKPASS_REQUIRE=force \
+  sftp -o ConnectTimeout=20 -o PubkeyAuthentication=no -o PreferredAuthentications=password "$invitee@$ADDRESS"'
+check_not "a password session cannot forward a port" eval 'by_password "$password" -W 127.0.0.1:22 "$invitee@$ADDRESS" < /dev/null'
+
+out=$(echo "not a key" | output invitee_password "$password")
+check "something that is not a key is refused" grep -q "not an SSH public key" <<< "$out"
+out=$(output invitee_password "$password" < "$WORK/key1.pub")
+check "the password still works after that, and enrols a key" grep -q "Your key is saved" <<< "$out"
+out=$(output invitee_password "$password" < "$WORK/key2.pub")
+check "enrolling a second key replaces the first" eval 'grep -q "Your key is saved" <<< "$out" && ! as_invitee key1'
+check "the first sign-in with the key finishes joining" eval 'grep -q "You are in" <<< "$(output as_invitee key2)"'
+check_not "after that the password is refused" eval 'invitee_password "$password" < /dev/null'
+check "and the next connection gives an ordinary shell" eval '[ "$(as_invitee key2 "echo \$((6 * 7))")" = 42 ]'
+check_not "and status no longer lists the invite" eval 'grep -q "^$invitee .*waiting" <<< "$(output box_sudo team-box-status)"'
+
+check "inviting a user with a key again needs --replace-keys" \
+  eval 'box_sudo "team-box-add-user $invitee" > /dev/null 2>&1; [ $? -eq 4 ]'
+password=$(invite --replace-keys)
+check_not "with it, their old key stops working at once" as_invitee key2
+out=$(output invitee_password "$password" < "$WORK/key3.pub")
+check "and the new password works" grep -q "Your key is saved" <<< "$out"
+# shellcheck disable=SC2034 # read inside eval
+old=$password
+password=$(invite)
+check_not "inviting a pending user again ends the old password" eval 'invitee_password "$old" < "$WORK/key4.pub"'
+check_not "and the key enrolled with it" as_invitee key3
+out=$(output invitee_password "$password" < "$WORK/key4.pub")
+check "and the new password works" grep -q "Your key is saved" <<< "$out"
+
+# The clock, shortened: the deadline is moved to the past and the timer's
+# command run at once.
+box_sudo "sed -i s/.*/1/ /etc/team-box/invites/$invitee" && box_sudo team-box-invites > /dev/null
+check_not "when the invite runs out, the password is refused" eval 'invitee_password "$password" < /dev/null'
+check_not "and a key enrolled but never proven is removed" as_invitee key4
+
+password=$(invite)
+invitee_password "$password" < "$WORK/key5.pub" > /dev/null 2>&1 || true
+as_invitee key5 > /dev/null 2>&1 || true
+backup > /dev/null
+SSH_IDENTITY=$WORK/key5 box_ssh "$invitee" 'sleep 120' < /dev/null > /dev/null 2>&1 &
+session=$!
+sleep 5
+check "a live session is running before the lock" box_sudo "pgrep -u $invitee"
+check "locking the user succeeds" box_sudo "team-box-lock-user $invitee"
+sleep 2
+check_not "lock ends the live session" box_sudo "pgrep -u $invitee"
+kill "$session" 2> /dev/null || true
+wait "$session" 2> /dev/null || true
+check_not "and the key no longer works" as_invitee key5
+check "and the home is kept" box_sudo "test -d /data/home/$invitee"
+check "and so are the backups" eval 'box_sudo "team-box-restic snapshots --host $DEPLOYMENT --tag user:$invitee" | grep -q "/home/$invitee"'
+say ""
+
+# ------------------------------------------------------------------ proof 4
+
 if [ "${OPT_skip_rebuild:-}" = yes ]; then
-  say "Proof 3: left out, as asked"
+  say "Proof 4: left out, as asked"
 else
-  say "Proof 3: the machine is destroyed and the box restored from the account alone"
+  say "Proof 4: the machine is destroyed and the box restored from the account alone"
   uid_before=$(as_tester 'id -u')
+  # An invite left pending, which the rebuild must end.
+  # shellcheck disable=SC2034 # read inside eval
+  pending=$(invite)
   as_tester 'echo survives > before-rebuild.txt'
   backup
   destroy_machine
@@ -206,15 +319,18 @@ else
   check "the admin still has admin rights" box_sudo true
   check "snapshots and backups run on the rebuilt box" box_sudo team-box-backup
   check "the address is the same" [ "$ADDRESS" = "$(stack_output "$BASE_STACK" Address)" ]
+  check_not "no password works after the rebuild, a pending invite's included" eval 'invitee_password "$pending" < /dev/null'
+  check "status names the user whose invite was pending, to be invited again" \
+    eval 'grep -q "^$invitee .*invite them again" <<< "$(output box_sudo team-box-status)"'
 fi
 say ""
 
 # ------------------------------------------------------------------ clean up
 
-say "Removing the test user and its data..."
+say "Removing the test users and their data..."
 remove_tester > /dev/null
 trap 'rm -rf "${WORK:?}"' EXIT
-check_not "the test user is gone" box_sudo "id -u $tester"
+check_not "the test users are gone" eval 'box_sudo "id -u $tester" || box_sudo "id -u $invitee"'
 
 say ""
 if [ "$failures" -eq 0 ]; then

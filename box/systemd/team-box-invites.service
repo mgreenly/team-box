@@ -1,0 +1,13 @@
+[Unit]
+Description=team-box: end invites that have run out
+# At boot it runs before the SSH server, so a deadline that passed while the
+# box was off holds before anyone can connect.
+Before=ssh.service
+RequiresMountsFor=/home
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team-box-invites
+
+[Install]
+WantedBy=multi-user.target

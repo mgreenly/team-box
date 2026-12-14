@@ -45,6 +45,25 @@ state=ok
 late "$backed" && { state="BACKUP OVERDUE"; bad=1; }
 printf '%-20s %-22s %-22s %s\n' "(users and keys)" "-" "$(show "$backed")" "$state"
 
+# Invites still waiting for their key, and those a restore of the box ended.
+waiting=""
+for file in "$INVITES"/*; do
+  [ -f "$file" ] || continue
+  left=$(($(cat "$file") - now))
+  [ "$left" -gt 0 ] || left=0
+  waiting+=$(printf '%-20s waiting for their key, %dh %02dm left' "$(basename "$file")" $((left / 3600)) $((left % 3600 / 60)))$'\n'
+done
+if [ -s "$INVITES_LOST" ]; then
+  while read -r name; do
+    waiting+=$(printf '%-20s their invite ended when the box was restored; invite them again' "$name")$'\n'
+  done < "$INVITES_LOST"
+fi
+if [ -n "$waiting" ]; then
+  echo ""
+  echo "INVITES"
+  printf '%s' "$waiting"
+fi
+
 if systemctl is-failed --quiet team-box-backup.service; then
   echo "the last snapshot and backup run failed; see: journalctl -u team-box-backup.service"
   bad=1

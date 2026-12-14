@@ -1,6 +1,6 @@
 ---
 name: team-box
-description: Look after my own home on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, asks how much space they use or what their quota is, wants a folder left out of backups, or asks for something only the admin can do, such as a new account or a bigger quota.
+description: Look after my own home on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, asks how much space they use or what their quota is, wants a folder left out of backups, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
 ---
 
 # My home on this computer
@@ -89,7 +89,8 @@ Leave out only what can be made again. If this computer is lost, a folder left o
 These need the admin. Tell the user plainly, and say what to ask for:
 
 - Restoring the whole home to an earlier point in time, or anything older than the oldest snapshot.
-- A new account, a changed SSH key, or admin rights.
+- A new account, or admin rights.
+- A lost SSH key, or a new computer to connect from. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and the old key stops working.
 - A bigger quota, or help when the quota is full.
 - Software that has to be installed for everyone.
 - Anything that asks for `sudo` or a password.

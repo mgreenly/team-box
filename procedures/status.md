@@ -16,6 +16,8 @@ Add `--region NAME` if the profile names none, and `--deployment NAME` if the bo
 
 Both run every hour. Anything older than two hours is marked OVERDUE.
 
+- Under INVITES, when there are any: each invite still waiting for its user's key, with the time left, and each user whose invite was ended by a restore of the box. A user just invited has no snapshot or backup yet, so their line is OVERDUE until the next hourly run.
+
 ## What to tell the admin
 
 - **Everything "ok":** the box is backing up as it should.
@@ -27,6 +29,8 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
   ```
 
   If it succeeds, status will be clean again. If it fails, its message is the cause. The usual ones are a full data volume and a box that cannot reach S3. Tell the admin what it said. Backups failing is urgent: until it is fixed, new work is protected only by the local snapshots.
+- **An invite "waiting for their key":** the user has not finished joining. If time is short, remind them; if it ran out, invite them again with [add-user.md](add-user.md).
+- **"their invite ended when the box was restored":** invite them again with [add-user.md](add-user.md).
 - **It cannot connect:** its message says what to check: the SSH key on this computer, the admin name (`--as NAME`), and the range of addresses allowed to connect.
 
 `scripts/backup-now` is also the way to take a snapshot and backup at any moment, such as right before risky work.

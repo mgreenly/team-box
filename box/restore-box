@@ -73,3 +73,20 @@ done
 
 apply_quotas
 write_btrbk_conf
+
+# No password survives a restore. Users with an invite pending at the backup
+# lose it, and any key they enrolled without proving it: they are listed by
+# team-box-status until they are invited again.
+for name in "${people[@]}"; do
+  lock_password "$name"
+done
+lost=$({
+  ls "$sys/invites" 2>/dev/null || true
+  cat "$sys/invites-lost" 2>/dev/null || true
+} | sort -u)
+for name in $lost; do
+  valid_username "$name" && id -u "$name" >/dev/null 2>&1 && [ -d "$HOMES/$name" ] || continue
+  clear_keys "$name"
+  echo "$name" >> "$INVITES_LOST"
+  echo "$name had an invite pending; invite them again"
+done

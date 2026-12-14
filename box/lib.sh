@@ -119,6 +119,104 @@ apply_quotas() {
   done < "$STATE/quotas"
 }
 
+# ------------------------------------------------------------------- invites
+#
+# A pending invite is a file in $INVITES named after the user, holding its
+# deadline in seconds since 1970. Every change to invites happens under one
+# lock.
+
+INVITES=$STATE/invites
+INVITES_LOST=$STATE/invites-lost
+INVITED_GROUP=team-box-invited
+INVITE_SECONDS=86400
+
+lock_invites() {
+  exec 8> /run/team-box-invites.lock
+  flock 8
+}
+
+invite_pending() {
+  [ -f "$INVITES/$1" ]
+}
+
+invite_deadline() {
+  cat "$INVITES/$1"
+}
+
+show_time() {
+  date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'
+}
+
+# While a user's invite is pending, they are in the group team-box-invited,
+# and the fixed sshd rule for that group (etc/sshd-invites.conf) accepts a
+# password and runs the enrol program in place of a shell, with no forwarding
+# of any kind. sshd reads group membership at every sign-in, so it never has
+# to reload. Membership is made to match the invite files, never the reverse.
+sync_invites() {
+  local name file
+  install -d -m 700 "$INVITES"
+  getent group "$INVITED_GROUP" >/dev/null || groupadd --system "$INVITED_GROUP"
+  for name in $(getent group "$INVITED_GROUP" | cut -d: -f4 | tr , ' '); do
+    invite_pending "$name" || gpasswd -d "$name" "$INVITED_GROUP" >/dev/null
+  done
+  for file in "$INVITES"/*; do
+    [ -f "$file" ] || continue
+    name=$(basename "$file")
+    valid_username "$name" && id -u "$name" >/dev/null 2>&1 || continue
+    id -nG "$name" | tr ' ' '\n' | grep -qx "$INVITED_GROUP" || gpasswd -a "$name" "$INVITED_GROUP" >/dev/null
+  done
+}
+
+# Remove every key of a user. It runs as the user, so a link they made in
+# their home cannot point root at a file elsewhere.
+clear_keys() {
+  local name=$1
+  runuser -u "$name" -- rm -f "$HOMES/$name/.ssh/authorized_keys"
+}
+
+# Make a user's password unusable, and drop its hash.
+lock_password() {
+  usermod -p '!' "$1"
+}
+
+end_sessions() {
+  loginctl terminate-user "$1" 2>/dev/null || true
+  pkill -KILL -u "$1" 2>/dev/null || true
+}
+
+forget_lost_invite() {
+  [ -f "$INVITES_LOST" ] || return 0
+  grep -vx "$1" "$INVITES_LOST" > "$INVITES_LOST.new" || true
+  mv "$INVITES_LOST.new" "$INVITES_LOST"
+}
+
+# Start an invite: a new password and a new clock. Prints what the admin sends.
+start_invite() {
+  local name=$1 password deadline fingerprint
+  password=$(pwgen -s -B 16 1)
+  deadline=$(($(date -u +%s) + INVITE_SECONDS))
+  install -d -m 700 "$INVITES"
+  echo "$deadline" > "$INVITES/$name"
+  sync_invites
+  echo "$name:$password" | chpasswd
+  forget_lost_invite "$name"
+  fingerprint=$(ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub | awk '{ print $2 }')
+  echo "password: $password"
+  echo "expires: $(show_time "$deadline")"
+  echo "fingerprint: $fingerprint"
+}
+
+# End an invite that was not finished: no password, no session, and no key,
+# since a key enrolled but never proven must not become a login.
+expire_invite() {
+  local name=$1
+  lock_password "$name"
+  end_sessions "$name"
+  clear_keys "$name"
+  rm -f "$INVITES/$name"
+  sync_invites
+}
+
 # Link the user skill into a home. One copy is held by the system, so a later
 # version reaches everyone at once.
 link_skill() {

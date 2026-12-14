@@ -1,0 +1,75 @@
+#!/bin/bash
+# Runs, as the user, in place of a shell for every session of a user whose
+# invite is pending. sshd names the way the session signed in, in the file
+# $SSH_USER_AUTH.
+#
+# - Signed in with the password: read one line, and when it is an SSH public
+#   key, make it the user's only key. The password is left as it is, so a
+#   mistake costs nothing.
+# - Signed in with a key: the key works. The root helper ends the invite: the
+#   password is locked and the user becomes an ordinary key-only user.
+#
+# No shell, command, file transfer or forwarding is ever given here.
+
+set -u
+export LC_ALL=C
+
+method=$(head -n 1 "${SSH_USER_AUTH:-/nonexistent}" 2>/dev/null | cut -d' ' -f1)
+
+case $method in
+  publickey)
+    if sudo -n /usr/local/sbin/team-box-enrol-helper; then
+      echo "You are in: your key works, and the password no longer does."
+      echo "Connect again to start working."
+      exit 0
+    fi
+    exit 1
+    ;;
+  password) ;;
+  *)
+    echo "This account is waiting for its key, and this kind of sign-in cannot enrol one." >&2
+    exit 1
+    ;;
+esac
+
+if [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
+  echo "This account cannot run commands or transfer files until it has a key." >&2
+  echo "Send your public key: the one line from your .pub file, on its own." >&2
+  exit 1
+fi
+
+[ -t 0 ] && echo "Paste your SSH public key, the one line from your .pub file, and press Enter:"
+line=""
+IFS= read -r -t 120 line || true
+line=${line%$'\r'}
+
+refuse() {
+  echo "$1" >&2
+  echo "Nothing was changed, and the password still works. Try again with the right file." >&2
+  exit 1
+}
+
+case $line in
+  *PRIVATE\ KEY*)
+    refuse "That is a private key, which must never leave your computer. Make a new key, and send the public half: the file whose name ends in .pub."
+    ;;
+esac
+
+read -r type body _ <<< "$line"
+valid=no
+case ${type:-} in
+  ssh-ed25519 | ssh-rsa | ecdsa-sha2-nistp256 | ecdsa-sha2-nistp384 | ecdsa-sha2-nistp521 | \
+    sk-ssh-ed25519@* | sk-ecdsa-sha2-nistp256@*)
+    [[ ${body:-} =~ ^[A-Za-z0-9+/]+=*$ ]] && echo "$type $body" | ssh-keygen -l -f - >/dev/null 2>&1 && valid=yes
+    ;;
+esac
+[ "$valid" = yes ] ||
+  refuse "That is not an SSH public key. A public key is one line that starts with ssh-ed25519 or a similar word."
+
+umask 077
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+printf '%s %s enrolled-%s\n' "$type" "$body" "$(date -u +%Y%m%dT%H%M)" > "$HOME/.ssh/authorized_keys.new"
+mv -f "$HOME/.ssh/authorized_keys.new" "$HOME/.ssh/authorized_keys"
+
+echo "Your key is saved. Now connect with the key to finish; the password keeps working until you do."

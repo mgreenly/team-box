@@ -1,0 +1,26 @@
+#!/bin/bash
+# The root half of enrolment. Every user may run it through sudo, with no
+# arguments, and it acts only on the user who ran it, only while their invite
+# is pending: it locks their password and ends the invite. The enrol program
+# runs it only for a session that signed in with a key, which proves the key.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+
+[ $# -eq 0 ] || die "this takes no arguments"
+name=${SUDO_USER:-}
+valid_username "$name" && id -u "$name" >/dev/null 2>&1 || die "this is run through sudo by an invited user"
+lock_invites
+
+invite_pending "$name" || exit 0
+
+if [ "$(date -u +%s)" -ge "$(invite_deadline "$name")" ]; then
+  echo "team-box: this invite has run out. Ask the admin to invite you again." >&2
+  expire_invite "$name"
+  exit 1
+fi
+
+lock_password "$name"
+rm -f "$INVITES/$name"
+sync_invites

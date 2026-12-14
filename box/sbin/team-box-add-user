@@ -1,42 +1,80 @@
 #!/bin/bash
-# Add a user to the box. Their home is its own subvolume, and the next
-# snapshot and backup run covers it with no other change.
+# Add a user to the box, or invite one again. Their home is its own subvolume,
+# and the next snapshot and backup run covers it with no other change.
+#
+# With a key, the user is added with that key and can connect at once. Without
+# one, they are invited: a temporary password lets them enrol a key of their
+# own within 24 hours, and the lines from "password:" on are what the admin
+# sends them. Exits 4 when the user exists, has finished enrolling and has a
+# key, and --replace-keys was not given; 5 when the user exists and this run
+# asked for something only a new user gets.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
 
 usage() {
-  echo "usage: team-box-add-user [--admin] [--quota SIZE|none] USERNAME 'SSH PUBLIC KEY'" >&2
+  echo "usage: team-box-add-user [--admin] [--quota SIZE|none] [--replace-keys] USERNAME ['SSH PUBLIC KEY']" >&2
   exit 2
 }
 
 admin=no
-quota=$DEFAULT_QUOTA
+quota=""
+replace=no
 while [ $# -gt 0 ]; do
   case $1 in
     --admin) admin=yes; shift ;;
     --quota) [ $# -ge 2 ] || usage; quota=$2; shift 2 ;;
+    --replace-keys) replace=yes; shift ;;
     --*) usage ;;
     *) break ;;
   esac
 done
-[ $# -eq 2 ] || usage
+[ $# -eq 1 ] || [ $# -eq 2 ] || usage
 name=$1
-key=$2
+key=${2:-}
 
 need_root
 valid_username "$name" || die "a username starts with a letter and holds only lowercase letters, digits and dashes"
-valid_quota "$quota" || die "a quota is a number followed by K, M, G or T, such as 20G, or the word none"
-id -u "$name" >/dev/null 2>&1 && die "the user $name already exists"
+[ -z "$quota" ] || valid_quota "$quota" || die "a quota is a number followed by K, M, G or T, such as 20G, or the word none"
+[ -z "$key" ] || echo "$key" | ssh-keygen -l -f - >/dev/null 2>&1 || die "that is not a valid SSH public key"
+lock_invites
+
+# ------------------------------------------------------------ invite again
+
+if id -u "$name" >/dev/null 2>&1; then
+  if [ -n "$key" ] || [ "$admin" = yes ] || [ -n "$quota" ]; then
+    echo "team-box: the user $name already exists; only a new user takes a key, admin rights or a quota" >&2
+    exit 5
+  fi
+  [ "$name" != "${SUDO_USER:-}" ] || die "you cannot invite yourself again: it would remove the key you are connected with"
+  [ -d "$HOMES/$name" ] || die "$name has no home on the data volume"
+  if ! invite_pending "$name" && [ -s "$HOMES/$name/.ssh/authorized_keys" ]; then
+    if [ "$replace" != yes ]; then
+      echo "team-box: $name has finished enrolling; inviting them again removes their keys at once (--replace-keys)" >&2
+      exit 4
+    fi
+  fi
+  lock_password "$name"
+  end_sessions "$name"
+  clear_keys "$name"
+  echo "invited $name again; any key they had no longer works"
+  start_invite "$name"
+  exit 0
+fi
+
+# ---------------------------------------------------------------- new user
+
 [ -e "$HOMES/$name" ] && die "$HOMES/$name already exists"
-echo "$key" | ssh-keygen -l -f - >/dev/null 2>&1 || die "that is not a valid SSH public key"
+[ -n "$quota" ] || quota=$DEFAULT_QUOTA
 
 btrfs subvolume create "$HOMES/$name" >/dev/null
 useradd -M -U -d "/home/$name" -s /bin/bash "$name"
 cp -aT /etc/skel "$HOMES/$name"
 install -d -m 700 "$HOMES/$name/.ssh"
-echo "$key" > "$HOMES/$name/.ssh/authorized_keys"
-chmod 600 "$HOMES/$name/.ssh/authorized_keys"
+if [ -n "$key" ]; then
+  echo "$key" > "$HOMES/$name/.ssh/authorized_keys"
+  chmod 600 "$HOMES/$name/.ssh/authorized_keys"
+fi
 chown -R "$name:$name" "$HOMES/$name"
 chmod 700 "$HOMES/$name"
 link_skill "$name"
@@ -47,4 +85,9 @@ make_snapshot_dir "$name"
 write_btrbk_conf
 team-box-usage
 
-echo "added $name (admin: $admin, quota: $quota)"
+if [ -n "$key" ]; then
+  echo "added $name (admin: $admin, quota: $quota)"
+else
+  echo "invited $name (admin: $admin, quota: $quota)"
+  start_invite "$name"
+fi

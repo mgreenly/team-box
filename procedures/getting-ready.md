@@ -87,7 +87,7 @@ Host 203.0.113.10 box.example.com
 
 `Host` must name the address itself: the scripts connect to the address, so a nickname would not apply to them. The person edits this file themselves; no script changes it.
 
-Every user of the box needs their own key, made on their own computer in the same way. They send the admin the public line: the contents of the `.pub` file. Never accept or send a file without `.pub`: that is the private half.
+Every other user of the box gets their own key on their own computer when they join: the join block from [add-user.md](add-user.md) has their agent make it. If a user sends the admin a key instead, it is the public line, the contents of the `.pub` file. Never accept or send a file without `.pub`: that is the private half.
 
 ## What this checkout remembers
 

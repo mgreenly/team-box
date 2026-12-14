@@ -14,6 +14,10 @@ valid_username "$name" || die "that is not a username"
 id -u "$name" >/dev/null 2>&1 || die "there is no user $name"
 load_backup_env
 
+lock_invites
+rm -f "$INVITES/$name"
+forget_lost_invite "$name"
+sync_invites
 pkill -KILL -u "$name" || true
 sleep 1
 userdel "$name"

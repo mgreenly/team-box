@@ -16,7 +16,7 @@ step() {
 
 step "packages"
 apt-get -q update
-apt-get -q -y install btrfs-progs btrbk restic nftables
+apt-get -q -y install btrfs-progs btrbk restic nftables pwgen
 
 step "metadata firewall"
 # Only root may reach the instance metadata address, for good.
@@ -76,9 +76,15 @@ cat > /etc/ssh/sshd_config.d/team-box.conf <<EOF
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
+AuthorizedKeysFile .ssh/authorized_keys
 EOF
-# Users have keys and no passwords, so admins use sudo without one.
-echo '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/team-box
+install -m 644 etc/sshd-invites.conf /etc/ssh/sshd_config.d/team-box-invites.conf
+groupadd --system team-box-invited
+sshd -t
+# Users have keys and no passwords, so admins use sudo without one. Any user
+# may run the enrol helper, with no arguments; it acts only on its caller.
+printf '%s\n' '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' \
+  'ALL ALL=(root) NOPASSWD: /usr/local/sbin/team-box-enrol-helper ""' > /etc/sudoers.d/team-box
 chmod 440 /etc/sudoers.d/team-box
 visudo -c -q
 
@@ -102,10 +108,12 @@ fi
 
 step "services"
 write_btrbk_conf
+sync_invites
 systemctl daemon-reload
 systemctl disable --now btrbk.timer 2>/dev/null || true
 systemctl restart ssh
-systemctl enable --now team-box-backup.timer team-box-usage.timer
+systemctl enable team-box-invites.service
+systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer
 
 step "first snapshot and backup"
 team-box-backup

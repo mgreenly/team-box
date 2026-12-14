@@ -1,26 +1,33 @@
 #!/bin/bash
-# Add a user to the box.
+# Add a user to the box by invite, or with a key they already sent; or invite
+# an existing user again.
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 usage() {
   cat <<TXT
-usage: scripts/add-user [--profile NAME] --user NAME --key KEY [options]
+usage: scripts/add-user [--profile NAME] --user NAME [options]
 
-  --user NAME        the new user's username
-  --key KEY          their SSH public key: the key text, or the path of a .pub file
-  --admin            give them admin rights on the box
-  --quota SIZE       a space limit, such as 20G, or none; default is the deployment's
+  --user NAME        the username: a new user, or one to invite again
+  --admin            give a new user admin rights on the box
+  --admin-invite     with --admin: the admin agreed to invite an admin by password
+  --quota SIZE       a new user's space limit, such as 20G, or none; default is the deployment's
+  --replace-keys     invite again a user who already has a key; that key stops working at once
+  --key KEY          a new user's SSH public key, to add them without an invite:
+                     the key text, or the path of a .pub file
   --region NAME      the AWS region, when none is remembered and the profile sets none
   --deployment NAME  which box, default the remembered one, else team-box
   --as NAME          the admin to connect as, default the first admin
   --ssh-key FILE     the private key to connect with, when it is not SSH's default
+
+Without --key it prints a temporary password and a join block, for the admin
+to send the user separately. The invite lasts 24 hours.
 TXT
   exit 2
 }
 
-parse "profile region deployment user key quota as ssh-key" "admin" "$@"
+parse "profile region deployment user key quota as ssh-key" "admin admin-invite replace-keys" "$@"
 begin
 
 user=${OPT_user:-}
@@ -28,25 +35,82 @@ key=${OPT_key:-}
 [ -n "$user" ] || die "No username was given." "Add --user NAME."
 [[ $user =~ ^[a-z][a-z0-9-]{0,30}$ ]] ||
   die "'$user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter."
-[ -n "$key" ] || die "No SSH public key was given." "Add --key with the key or the path of its .pub file. The new user makes the key themselves: procedures/getting-ready.md, 'An SSH key'."
-[ -f "$key" ] && key=$(head -n 1 "$key")
-case $key in
-  *PRIVATE\ KEY*) die "That is a private key. It must never leave its owner's computer." "Ask for the public key instead: the file whose name ends in .pub." ;;
-esac
-echo "$key" | ssh-keygen -l -f - > /dev/null 2>&1 ||
-  die "That does not look like an SSH public key." "A public key is one line that starts with ssh-ed25519 or ssh-rsa."
+if [ -n "$key" ]; then
+  [ -f "$key" ] && key=$(head -n 1 "$key")
+  case $key in
+    *PRIVATE\ KEY*) die "That is a private key. It must never leave its owner's computer." "Ask for the public key instead: the file whose name ends in .pub." ;;
+  esac
+  echo "$key" | ssh-keygen -l -f - > /dev/null 2>&1 ||
+    die "That does not look like an SSH public key." "A public key is one line that starts with ssh-ed25519 or ssh-rsa."
+fi
 [ -z "${OPT_quota:-}" ] || [[ $OPT_quota =~ ^([0-9]+[KMGT]|none)$ ]] ||
   die "'$OPT_quota' is not a quota." "Write a number followed by K, M, G or T, such as 20G, or none."
+if [ "${OPT_admin:-}" = yes ] && [ -z "$key" ] && [ "${OPT_admin_invite:-}" != yes ]; then
+  die "An invite for an admin carries a risk: whoever has both the password and the join block within the 24 hours can enrol their own key, and an admin can do anything on the box, reading everyone's files included." \
+    "Tell the admin this. If they still want it, add --admin-invite. If not, ask the new admin for their SSH public key and add it with --key, which needs no password."
+fi
 
 load_settings
+[ "$user" != "${OPT_as:-$SET_admin_user}" ] ||
+  die "'$user' is the admin these scripts connect as. Inviting them again would remove the key the scripts use, cutting them off from the box." \
+    "Another admin can do it with --as THEIR-NAME."
 need_box
 
 options=()
 [ "${OPT_admin:-}" = yes ] && options+=(--admin)
 [ -n "${OPT_quota:-}" ] && options+=(--quota "$OPT_quota")
-box_sudo "team-box-add-user $(quoted ${options[@]+"${options[@]}"} "$user" "$key")" ||
-  die "The box did not add '$user'. Its reason is above."
+[ "${OPT_replace_keys:-}" = yes ] && options+=(--replace-keys)
+code=0
+box_sudo "team-box-add-user $(quoted ${options[@]+"${options[@]}"} "$user" ${key:+"$key"})" > "$WORK/added" || code=$?
+case $code in
+  0) ;;
+  4) die "'$user' has already joined and has a working key. Inviting them again removes that key at once and ends their sessions." \
+    "Do this when they lost their key or moved to a new computer. Ask the admin; if they agree, run this again with --replace-keys." ;;
+  5) die "'$user' already exists on the box. --key, --admin and --quota are for a new user only." \
+    "To invite '$user' again, leave those out. Changing admin rights or a limit is not built yet." ;;
+  *) die "The box did not add '$user'. Its reason is above." ;;
+esac
 
+if [ -z "$key" ]; then
+  password=$(awk '$1 == "password:" { print $2 }' "$WORK/added")
+  expires=$(awk -F': ' '$1 == "expires" { print $2 }' "$WORK/added")
+  fingerprint=$(awk '$1 == "fingerprint:" { print $2 }' "$WORK/added")
+  [ -n "$password" ] && [ -n "$fingerprint" ] || die "The box invited '$user' but did not report the password." "Run this again: it issues a new password."
+fi
+
+if [ -n "$key" ]; then
+  cat "$WORK/added"
+  say ""
+  say "'$user' can now connect with: $(connect_line "$user")"
+  say "Their home is covered by snapshots and backups from the next hourly run."
+  exit 0
+fi
+
+host=$(connect_line "$user")
+host=${host#ssh "$user"@}
+block=$(cat "$ROOT/templates/join.md")
+block=${block//\{\{USER\}\}/$user}
+block=${block//\{\{HOST\}\}/$host}
+block=${block//\{\{NAME\}\}/$DEPLOYMENT}
+block=${block//\{\{KEY\}\}/${DEPLOYMENT}_ed25519}
+block=${block//\{\{FINGERPRINT\}\}/$fingerprint}
+block=${block//\{\{EXPIRES\}\}/$expires}
+
+head -n 1 "$WORK/added"
 say ""
-say "'$user' can now connect with: $(connect_line "$user")"
-say "Their home is covered by snapshots and backups from the next hourly run."
+say "The invite works until $expires."
+say "Send '$user' these two things separately, by different routes, so that"
+say "someone who sees one does not see the other."
+say ""
+say "1. The password, on its own:"
+say ""
+say "   $password"
+say ""
+say "2. The join block, for them to paste into their AI agent:"
+say ""
+say "-------------------------------- join block starts --------------------------------"
+say "$block"
+say "--------------------------------- join block ends ---------------------------------"
+say ""
+say "Once '$user' has signed in with their key, scripts/status no longer lists the invite."
+say "If the time runs out first, run this again for a new password."

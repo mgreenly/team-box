@@ -1,0 +1,22 @@
+#!/bin/bash
+# End every invite whose 24 hours have passed with no key sign-in: the
+# password is locked, an enrolled key that was never proven is removed, and
+# the user leaves the invited group. Run every five minutes by a timer, and at
+# boot before the SSH server starts, so a deadline that passed while the box
+# was off holds before anyone can connect.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+lock_invites
+
+now=$(date -u +%s)
+for file in "$INVITES"/*; do
+  [ -f "$file" ] || continue
+  name=$(basename "$file")
+  if [ "$now" -ge "$(cat "$file")" ]; then
+    expire_invite "$name"
+    echo "the invite for $name ran out"
+  fi
+done
+sync_invites

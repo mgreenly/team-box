@@ -1,0 +1,40 @@
+#!/bin/bash
+# Lock a user out of the box: no password, no key, no live session. Their
+# home, snapshots and backups are kept. Inviting them again lets them back in.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/lock-user [--profile NAME] --user NAME [options]
+
+  --user NAME        the user to lock out
+  --region NAME      the AWS region, when none is remembered and the profile sets none
+  --deployment NAME  which box, default the remembered one, else team-box
+  --as NAME          the admin to connect as, default the first admin
+  --ssh-key FILE     the private key to connect with, when it is not SSH's default
+TXT
+  exit 2
+}
+
+parse "profile region deployment user as ssh-key" "" "$@"
+begin
+
+user=${OPT_user:-}
+[ -n "$user" ] || die "No username was given." "Add --user NAME."
+[[ $user =~ ^[a-z][a-z0-9-]{0,30}$ ]] ||
+  die "'$user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter."
+
+load_settings
+[ "$user" != "${OPT_as:-$SET_admin_user}" ] ||
+  die "'$user' is the admin these scripts connect as; locking them would cut the scripts off from the box." \
+    "Another admin can do it with --as THEIR-NAME."
+need_box
+
+box_sudo "team-box-lock-user $(quoted "$user")" ||
+  die "The box did not lock '$user'. Its reason is above."
+
+say ""
+say "'$user' cannot get in: their password and keys no longer work, and their sessions were ended."
+say "To let them back in, invite them again: procedures/add-user.md."
