@@ -10,8 +10,8 @@ You don't set it up yourself. Your own agent reads this repo, builds the server 
 ## What you get
 
 - Sign-in by SSH key only, and new people join by invite
-- Hourly snapshots of every home
-- Hourly backups to S3
+- Snapshots of every home
+- Backups to S3
 - A lost machine rebuilt from your AWS account
 - A shared pool of memory and cores, with a ceiling for each person
 - A folder the whole team shares
