@@ -1,12 +1,20 @@
 #!/bin/bash
 # Show each user's latest local snapshot and latest backup, and flag any that
-# are overdue. Runs are hourly, so anything older than two hours is overdue.
-# Exits 3 when something is overdue.
+# are overdue, then memory, swap and cores: the system's part, the pool, and
+# each person's use, peaks, programs ended and time held back over the last
+# days (7 unless --days says otherwise). Runs are hourly, so anything older
+# than two hours is overdue. Exits 3 when something is overdue.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
 need_root
 load_backup_env
+
+days=7
+if [ "${1:-}" = --days ]; then
+  [[ ${2:-} =~ ^[1-9][0-9]*$ ]] && [ "$2" -le 30 ] || die "--days takes a number of days from 1 to 30; the record keeps 30"
+  days=$2
+fi
 
 overdue_after=7200
 now=$(date -u +%s)
@@ -68,5 +76,8 @@ if systemctl is-failed --quiet team-box-backup.service; then
   echo "the last snapshot and backup run failed; see: journalctl -u team-box-backup.service"
   bad=1
 fi
+
+echo ""
+python3 /opt/team-box/record.py report "$days" || echo "the report of memory and cores failed; see above"
 
 [ "$bad" -eq 0 ] || exit 3

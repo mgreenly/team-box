@@ -1,0 +1,37 @@
+#!/bin/bash
+# Run as root at first boot, by the bootstrap cloud-init starts, and once
+# more after the one reboot that first boot needs. Builds the box with
+# provision in two parts and reports to the address setup is waiting on.
+#
+# Part one installs the packages and Debian's generic kernel, which has the
+# compressed swap cache the cloud kernel lacks, and prepares the data volume.
+# The box then reboots into that kernel, and team-box-firstboot.service runs
+# this again for part two: everything else.
+
+set -u
+log=/var/log/team-box-provision.log
+phase=/var/lib/team-box/firstboot-phase
+
+finish() {
+  python3 /var/lib/team-box/report "$1" "$log" || echo "the result could not be reported" >> "$log"
+  shred -u /etc/team-box/provision.env 2>/dev/null || rm -f /etc/team-box/provision.env
+  rm -f "$phase" /var/lib/team-box/report
+  exit 0
+}
+
+if [ ! -f "$phase" ]; then
+  if bash /opt/team-box/provision first >> "$log" 2>&1; then
+    echo second > "$phase"
+    echo "== reboot into the generic kernel" >> "$log"
+    systemctl enable team-box-firstboot.service >> "$log" 2>&1
+    systemctl reboot
+    exit 0
+  fi
+  finish FAILURE
+fi
+
+systemctl disable team-box-firstboot.service >> "$log" 2>&1
+if bash /opt/team-box/provision second >> "$log" 2>&1; then
+  finish SUCCESS
+fi
+finish FAILURE

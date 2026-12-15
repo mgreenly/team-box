@@ -13,7 +13,8 @@ STATE=/etc/team-box
 VAR=/var/lib/team-box
 SKILL=/opt/team-box/skill/team-box
 
-# DEPLOYMENT, DEFAULT_QUOTA, VERSION
+# DEPLOYMENT, DEFAULT_QUOTA, VERSION, DATA_DEVICE, DATA_IOPS, DATA_THROUGHPUT,
+# SWAP_DEVICE
 # shellcheck disable=SC1091
 . "$STATE/config"
 
@@ -93,6 +94,15 @@ latest_snapshot() {
   local name=$1 found
   found=$(find "$SNAPSHOTS/$name" -mindepth 1 -maxdepth 1 -type d -name "$name.*" 2>/dev/null | sort | tail -n 1)
   [ -n "$found" ] && echo "$found"
+}
+
+# Every person lingers: their slice lasts from boot to shutdown, signed in or
+# not. What they leave in memory, such as a file in /dev/shm, stays charged to
+# them and under their own maximum; their figures last for the recorder; and
+# their own systemd timers run while they are away. The setting lives outside
+# the home, in /var/lib/systemd/linger, so a restore of the box sets it again.
+linger() {
+  loginctl enable-linger "$1"
 }
 
 quota_of() {

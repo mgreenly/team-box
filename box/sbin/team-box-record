@@ -1,0 +1,9 @@
+#!/bin/bash
+# Save each person's memory and swap peaks, programs ended and time held back
+# on cores, and the pool's and the system's, to the record status reads.
+# Hourly, by a timer of its own, so a failed backup does not stop it.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+exec python3 /opt/team-box/record.py record

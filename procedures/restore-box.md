@@ -10,10 +10,11 @@ It needs only the AWS profile and the deployment name. Anyone with access to the
 - Every user, with the same username, user number, groups and admin rights.
 - Every home, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
 - The box's SSH identity, so nobody gets a warning when they connect.
+- The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again.
 
 Invites do not come back. No password works on the restored box, and a user whose invite was still pending at the backup has to be invited again, with a new password. Any key they sent with the old password is removed, since it was never proven. `scripts/status` names them under INVITES.
 
-Local snapshots do not come back. They lived on the lost data volume; new ones start with the rebuilt box.
+Local snapshots do not come back. They lived on the lost data volume; new ones start with the rebuilt box. Nor do the contents of `/tmp`, `/var/tmp` and swap, which are never backed up, or the hourly record of memory and cores that status reads: it starts again.
 
 ## 1. Look first
 
@@ -39,7 +40,7 @@ Ask whether the person restoring has an account on the box. If not, they will ha
 scripts/restore-box --profile NAME
 ```
 
-It builds a new machine and data volume, and the box restores itself from the backups before it reports ready. A small box takes about five minutes. A box with a lot of data takes as long as downloading that data does; let it run.
+It builds a new machine, data volume and swap disk, and the box restores itself from the backups before it reports ready. It restarts once on the way, into the kernel it runs. A small box takes about five minutes. A box with a lot of data takes as long as downloading that data does; let it run.
 
 If it prints a note that this copy of the repo is a different version from the one that set the deployment up, tell the admin. The machine is built with the version in hand. That is normally fine and is how a box gets a newer version.
 

@@ -80,6 +80,7 @@ chmod 700 "$HOMES/$name"
 link_skill "$name"
 
 [ "$admin" = yes ] && usermod -aG sudo "$name"
+linger "$name"
 set_quota "$name" "$quota"
 make_snapshot_dir "$name"
 write_btrbk_conf

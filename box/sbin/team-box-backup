@@ -6,6 +6,14 @@
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
 need_root
+
+# Started by hand, from an admin's session, it would run in that admin's
+# slice, under their own memory and cores ceilings. It runs in the system's
+# part instead, with its priority, as the hourly run does.
+if [ -z "${INVOCATION_ID:-}" ]; then
+  exec systemd-run --quiet --wait --pipe --collect --slice=system.slice \
+    --unit="team-box-backup-now-$$" /usr/local/sbin/team-box-backup "$@"
+fi
 load_backup_env
 
 # One run at a time. A second run waits for the first.
@@ -33,7 +41,7 @@ done
 # What a rebuild needs to recreate the users exactly.
 system=$VAR/system
 install -d -m 700 "$system" "$system/ssh"
-cp -p /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/subuid /etc/subgid "$STATE/quotas" "$system/"
+cp -p /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/subuid /etc/subgid "$STATE/quotas" "$STATE/limits" "$system/"
 cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$system/ssh/"
 # Who has an invite pending, so a restore can say who must be invited again.
 rm -rf "${system:?}/invites" "$system/invites-lost"

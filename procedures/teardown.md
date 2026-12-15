@@ -6,7 +6,7 @@ Every script here takes `--profile NAME`, plus `--region NAME` if the profile na
 
 ## Level 1: destroy the machine
 
-Removes the machine and its data volume. Keeps the backups, the backup password, the settings, the address and the DNS record, so the box can be brought back with [restore-box.md](restore-box.md), as it was at its last backup.
+Removes the machine, its data volume and its swap disk. Keeps the backups, the backup password, the settings, the address and the DNS record, so the box can be brought back with [restore-box.md](restore-box.md), as it was at its last backup.
 
 Use it to stop paying for a machine nobody is using, or to get rid of a broken one before restoring.
 

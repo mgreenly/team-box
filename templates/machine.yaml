@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  team-box machine: the instance and its data volume. Deleting this stack
-  destroys the machine and keeps everything in the base stack.
+  team-box machine: the instance, its data volume and its swap disk. Deleting
+  this stack destroys the machine and keeps everything in the base stack.
 
 Parameters:
   Deployment:
@@ -17,6 +17,29 @@ Parameters:
     Type: String
   VolumeSize:
     Type: Number
+  DataIops:
+    Type: Number
+    Default: 3000
+    Description: The data volume's I/O operations a second; the box's disk model is written from it.
+  DataThroughput:
+    Type: Number
+    Default: 125
+    Description: The data volume's throughput in MiB a second; the box's disk model is written from it.
+  SwapDisk:
+    Type: Number
+    Description: The size of the swap disk in GB. It can grow but never shrink.
+  Swap:
+    Type: String
+    Default: recommended
+  UserSwap:
+    Type: String
+    Default: recommended
+  UserMemory:
+    Type: String
+    Default: recommended
+  UserCores:
+    Type: String
+    Default: recommended
   Interface:
     Type: String
   Zone:
@@ -57,10 +80,27 @@ Resources:
       AvailabilityZone: !Ref Zone
       Size: !Ref VolumeSize
       VolumeType: gp3
+      Iops: !Ref DataIops
+      Throughput: !Ref DataThroughput
       Encrypted: true
       Tags:
         - Key: Name
           Value: !Sub '${Deployment}-data'
+
+  # Swap, on a disk of its own so its traffic does not compete with the
+  # homes. Never backed up: the box makes a new swap area on it at every boot.
+  SwapVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      AvailabilityZone: !Ref Zone
+      Size: !Ref SwapDisk
+      VolumeType: gp3
+      Encrypted: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Deployment}-swap'
 
   ReadyHandle:
     Type: AWS::CloudFormation::WaitConditionHandle
@@ -70,7 +110,6 @@ Resources:
     Properties:
       LaunchTemplateData:
         ImageId: !Ref Image
-        InstanceType: !Ref InstanceType
         IamInstanceProfile:
           Name: !Ref BoxProfile
         MetadataOptions:
@@ -109,6 +148,13 @@ Resources:
                     DEPLOYMENT='${Deployment}'
                     MODE='${Mode}'
                     DATA_DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${VolumeSerial}'
+                    DATA_IOPS='${DataIops}'
+                    DATA_THROUGHPUT='${DataThroughput}'
+                    SWAP_DEVICE='/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${SwapSerial}'
+                    SWAP='${Swap}'
+                    USER_SWAP='${UserSwap}'
+                    USER_MEMORY='${UserMemory}'
+                    USER_CORES='${UserCores}'
                     RESTIC_REPOSITORY='s3:https://s3.${AWS::Region}.amazonaws.com/${Bucket}/restic'
                     RESTIC_PASSWORD='${BackupPassword}'
                     ADMIN_USER='${AdminUser}'
@@ -117,17 +163,34 @@ Resources:
                     VERSION='${RepoVersion}'
                     PAYLOAD_URL='${PayloadUrl}'
                     REPORT_URL='${ReadyHandle}'
+                - path: /var/lib/team-box/report
+                  permissions: '0700'
+                  content: |
+                    #!/usr/bin/python3
+                    # Tell the address setup is waiting on whether the box is
+                    # ready: report SUCCESS|FAILURE LOG
+                    import json, sys, urllib.request
+                    status, log = sys.argv[1:3]
+                    url = [l.split("=", 1)[1].strip().strip("'") for l in open("/etc/team-box/provision.env") if l.startswith("REPORT_URL=")][0]
+                    try:
+                        lines = [l.strip() for l in open(log, errors="replace") if l.strip()]
+                    except OSError:
+                        lines = []
+                    reason = "ready" if status == "SUCCESS" else " | ".join(lines[-6:])[-900:]
+                    body = json.dumps({"Status": status, "Reason": reason or "no output", "UniqueId": "box", "Data": status}).encode()
+                    req = urllib.request.Request(url, data=body, method="PUT", headers={"Content-Type": ""})
+                    urllib.request.urlopen(req, timeout=30)
                 - path: /var/lib/team-box/bootstrap
                   permissions: '0700'
                   content: |
                     #!/bin/bash
-                    # Fetches the box's files, runs their provision script and
-                    # reports the result to the address setup is waiting on.
+                    # Fetches the box's files and hands over to their firstboot
+                    # script, which builds the box and reports the result.
                     set -u
                     . /etc/team-box/provision.env
                     log=/var/log/team-box-provision.log
                     install -m 600 /dev/null "$log"
-                    (
+                    if ! (
                       set -e
                       mkdir -p /opt/team-box
                       python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$PAYLOAD_URL" /var/lib/team-box/box.tar.gz
@@ -138,27 +201,16 @@ Resources:
                       find /opt/team-box -type d -exec chmod 755 {} +
                       find /opt/team-box -type f -exec chmod 644 {} +
                       rm -f /var/lib/team-box/box.tar.gz
-                      bash /opt/team-box/provision
-                    ) > "$log" 2>&1
-                    code=$?
-                    if [ "$code" -eq 0 ]; then status=SUCCESS; else status=FAILURE; fi
-                    python3 - "$REPORT_URL" "$status" "$log" <<'PY'
-                    import json, sys, urllib.request
-                    url, status, log = sys.argv[1:4]
-                    try:
-                        lines = [l.strip() for l in open(log, errors="replace") if l.strip()]
-                    except OSError:
-                        lines = []
-                    reason = "ready" if status == "SUCCESS" else " | ".join(lines[-6:])[-900:]
-                    body = json.dumps({"Status": status, "Reason": reason or "no output", "UniqueId": "box", "Data": status}).encode()
-                    req = urllib.request.Request(url, data=body, method="PUT", headers={"Content-Type": ""})
-                    urllib.request.urlopen(req, timeout=30)
-                    PY
-                    shred -u /etc/team-box/provision.env 2>/dev/null || rm -f /etc/team-box/provision.env
-                    exit "$code"
+                    ) >> "$log" 2>&1; then
+                      python3 /var/lib/team-box/report FAILURE "$log"
+                      shred -u /etc/team-box/provision.env 2>/dev/null || rm -f /etc/team-box/provision.env
+                      exit 1
+                    fi
+                    exec bash /opt/team-box/firstboot
               runcmd:
                 - [bash, /var/lib/team-box/bootstrap]
             - VolumeSerial: !Join ['', !Split ['-', !Ref DataVolume]]
+              SwapSerial: !Join ['', !Split ['-', !Ref SwapVolume]]
 
   Instance:
     Type: AWS::EC2::Instance
@@ -166,10 +218,15 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref Launch
         Version: !GetAtt Launch.LatestVersionNumber
+      # Here and not in the launch template: a new type then stops and starts
+      # the same machine, where a new template would replace it.
+      InstanceType: !Ref InstanceType
       PropagateTagsToVolumeOnCreation: true
       Volumes:
         - Device: /dev/sdf
           VolumeId: !Ref DataVolume
+        - Device: /dev/sdg
+          VolumeId: !Ref SwapVolume
       Tags:
         - Key: Name
           Value: !Ref Deployment

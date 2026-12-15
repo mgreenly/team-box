@@ -1,0 +1,142 @@
+#!/bin/bash
+# Move the box to another instance type. The machine stops and starts; the
+# address, the data volume, the users, their homes and the backups stay.
+# Figures left at their recommendation follow the new machine; a figure the
+# admin set stays as set. Without --yes it only checks and shows the plan.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/resize [--profile NAME] --instance-type TYPE [options] [--yes]
+
+  --instance-type TYPE  the machine type to move to; the same type to change only the swap
+  --swap GB             how much swap
+  --user-swap GB        the most swap one person can have
+  --user-memory GB      the most memory one person can have
+  --user-cores N        the most cores one person can have
+                        Each figure takes a number, or "recommended" to follow the new
+                        machine. Left out, a figure stays as it is now.
+  --region NAME         the AWS region, when none is remembered and the profile sets none
+  --deployment NAME     which box, default the remembered one, else team-box
+  --as NAME             the admin to connect as, default the first admin
+  --ssh-key FILE        the private key to connect with, when it is not SSH's default
+
+Without --yes this checks everything and shows the plan. With --yes it moves:
+the box is stopped for a few minutes, and everyone on it is cut off.
+TXT
+  exit 2
+}
+
+parse "profile region deployment instance-type swap user-swap user-memory user-cores as ssh-key" "yes" "$@"
+begin
+load_settings
+need_box
+
+new_type=${OPT_instance_type:-}
+[ -n "$new_type" ] || die "No instance type was given." "Add --instance-type TYPE: the type to move to. procedures/resize.md lists types."
+old_type=$(stack_parameter "$MACHINE_STACK" InstanceType)
+old_disk=$(stack_parameter "$MACHINE_STACK" SwapDisk)
+[ -n "$old_disk" ] && [ "$old_disk" != None ] ||
+  die "This box was built by a version of this repo that cannot move it to another size." "Moving it needs a rebuild with this version: see procedures/restore-box.md, after a teardown of the machine."
+
+machine_info "$old_type" || die "AWS did not describe the box's current type, '$old_type'."
+old_arch=$M_arch
+machine_info "$new_type" ||
+  die "'$new_type' is not a machine type this region offers." "Check the name; procedures/resize.md lists types."
+[ "$M_hypervisor" = nitro ] || die "'$new_type' is an older kind of machine this repo does not support." "Choose another type."
+[ "$M_arch" = "$old_arch" ] ||
+  die "'$new_type' runs on $M_arch and the box runs on $old_arch. A box cannot move between ARM and Intel." "Choose a type of the same kind: names with a 'g' after the number, such as m7g, are ARM."
+
+# The figures as the box holds them now, a number or "recommended" each,
+# replaced by any given.
+box_sudo cat /etc/team-box/limits > "$WORK/limits" || die "The box's figures could not be read."
+now() {
+  awk -F= -v k="$1" '$1 == k { v = $2 } END { print v == "" ? "recommended" : v }' "$WORK/limits"
+}
+swap=$(figure_option "${OPT_swap:-$(now swap)}")
+user_swap=$(figure_option "${OPT_user_swap:-$(now user_swap)}")
+user_memory=$(figure_option "${OPT_user_memory:-$(now user_memory)}")
+user_cores=$(figure_option "${OPT_user_cores:-$(now user_cores)}")
+
+figures "$M_memory" "$M_cores" "$swap" "$user_swap" "$user_memory" "$user_cores"
+check_figures "$new_type"
+# A disk can grow and never shrink. A smaller swap area uses part of it.
+new_disk=$F_swap_area_gib
+[ "$new_disk" -ge "$old_disk" ] || new_disk=$old_disk
+
+say "Moving '$DEPLOYMENT' from $old_type to $new_type."
+say ""
+say "How the new machine divides:"
+say ""
+plan "$M_memory" "$M_cores" "$swap" "$user_swap" "$user_memory" "$user_cores" "$new_disk" "$new_type"
+say ""
+say "The figures, with what the new machine allows:"
+show_figures
+if [ "$new_disk" -gt "$old_disk" ]; then
+  say ""
+  say "The swap disk grows from $old_disk to $new_disk GB. A disk can only grow once every six hours."
+elif [ "$F_swap_area_gib" -lt "$old_disk" ]; then
+  say ""
+  say "The swap disk stays at $old_disk GB, since a disk cannot shrink; the box uses $F_swap_area_gib GB of it."
+fi
+old_price=$(machine_price "$old_type")
+new_price=$(machine_price "$new_type")
+say ""
+if [ -n "$old_price" ] && [ -n "$new_price" ]; then
+  say "Rough cost of the machine each month: about $new_price US dollars, against $old_price now."
+else
+  say "Rough cost of the machine: not in my price list; look up '$new_type' on the EC2 pricing page."
+fi
+say ""
+
+if [ "${OPT_yes:-}" != yes ]; then
+  say "Nothing has been changed. To move, run the same command again with --yes added."
+  say "The box stops for a few minutes: everyone on it is cut off, and programs left running are ended."
+  exit 0
+fi
+
+# ------------------------------------------------------------------- move
+
+say "Recording the figures on the box; it applies them as it starts again..."
+box_sudo "team-box-limits store swap $swap user-swap $user_swap user-memory $user_memory user-cores $user_cores" ||
+  die "The box did not take the figures. Nothing else was changed."
+
+if [ "$new_type" != "$old_type" ] || [ "$new_disk" != "$old_disk" ]; then
+  say "Moving the machine. It stops, changes and starts again: usually five minutes..."
+  update_stack "$MACHINE_STACK" InstanceType "$new_type" SwapDisk "$new_disk" || {
+    say "AWS reported:"
+    stack_failure "$MACHINE_STACK" || true
+    die "The move did not complete, and AWS put the machine back as it was." \
+      "Tell the admin what AWS reported. The box runs as before; its figures were recorded for the new size, so run scripts/limits to see them held to the old one. A swap disk can grow only once every six hours."
+  }
+fi
+if [ "$new_type" = "$old_type" ]; then
+  say "Restarting the box, so the swap area takes its new size..."
+  box_sudo systemctl reboot || true
+  sleep 30
+fi
+
+if [ "$new_type" != "$SET_instance_type" ] || [ "$new_disk" != "$SET_swap_disk" ]; then
+  say "Recording the new size in the account, for a restore..."
+  update_stack "$BASE_STACK" InstanceType "$new_type" SwapDisk "$new_disk" ||
+    die "The machine moved, but the account's record of its size could not be updated." "Run this same command again; it finds the machine already moved and finishes the record."
+fi
+
+say "Waiting for the box..."
+for _ in $(seq 30); do
+  box_ssh "${OPT_as:-$SET_admin_user}" true 2> /dev/null && break
+  sleep 10
+done
+need_box
+# The swap disk may have grown after the box started; make the area again
+# while it is still empty.
+if [ "$(box_sudo team-box-limits values | awk -F= '$1 == "swap_now_gib" { n = $2 } $1 == "swap_area_gib" { a = $2 } END { print (n == a) }')" != 1 ]; then
+  box_sudo team-box-limits boot
+fi
+
+say ""
+say "The box is on $new_type, at the same address: $ADDRESS"
+say ""
+box_sudo team-box-limits show

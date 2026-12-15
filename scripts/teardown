@@ -30,7 +30,7 @@ if [ "${OPT_machine:-}" = yes ] && [ "${OPT_everything:-}" != yes ]; then
   status=$(stack_status "$MACHINE_STACK")
   [ "$status" != NONE ] || die "The machine of '$DEPLOYMENT' is already gone." "To bring it back, follow procedures/restore-box.md."
   if [ "${OPT_no_final_backup:-}" != yes ]; then
-    [ "$status" = CREATE_COMPLETE ] ||
+    machine_ready ||
       die "The machine is in a broken state, so no last backup can be taken." "To destroy it as it is, add --no-final-backup. Whatever changed since the last backup will be lost."
     say "Taking a last backup, so nothing recent is lost..."
     need_box

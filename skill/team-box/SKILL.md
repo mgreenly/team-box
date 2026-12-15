@@ -1,6 +1,6 @@
 ---
 name: team-box
-description: Look after my own home on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, asks how much space they use or what their quota is, wants a folder left out of backups, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
+description: Look after my own home on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, asks how much space they use or what their quota is, wants a folder left out of backups, asks why a program was ended or is slow, how much memory or how many cores they may use, how to keep a job running or schedule one, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
 ---
 
 # My home on this computer
@@ -84,6 +84,31 @@ Some folders are already left out because they can be rebuilt: caches, `node_mod
 
 Leave out only what can be made again. If this computer is lost, a folder left out is gone.
 
+## Memory, cores and programs that were ended
+
+Everyone shares this computer's memory and cores, with a ceiling on what one person can have: the most memory, swap and cores. Nothing is reserved for anyone; the ceiling stops one person's runaway program from costing everyone else. To see your own ceilings and use:
+
+```sh
+d=/sys/fs/cgroup/user.slice/user-$(id -u).slice
+echo "memory: $(cat $d/memory.current) of $(cat $d/memory.max) bytes, peak $(cat $d/memory.peak)"
+echo "swap:   $(cat $d/memory.swap.current) of $(cat $d/memory.swap.max) bytes"
+echo "cores:  $(cut -d' ' -f1 $d/cpu.max) of every $(cut -d' ' -f2 $d/cpu.max) microseconds"
+grep oom_kill $d/memory.events
+```
+
+- **A program ended with "Killed", or exit code 137,** most likely passed your memory and swap ceiling: the computer ends your largest program, and nobody else's. `oom_kill` above counts them. Use less memory at once, such as fewer parallel jobs, or ask the admin for a higher ceiling.
+- **Work slower than it should be** may be at your cores ceiling: it is slowed, never ended. Idle programs of yours may also have been moved to swap, and take a few seconds to wake.
+- Files in `/tmp` and `/var/tmp` are on disk, shared by everyone, and are not backed up. Files in `/dev/shm` count as your memory until you delete them.
+
+## Keep a job running, or schedule one
+
+Programs you leave running carry on after you sign out, under your own ceilings. There is no cron. To schedule a job, use a systemd timer of your own, which runs while you are away:
+
+```sh
+systemd-run --user --on-calendar=daily --unit=nightly-report /home/$USER/bin/report
+systemctl --user list-timers
+```
+
 ## When it needs the admin
 
 These need the admin. Tell the user plainly, and say what to ask for:
@@ -92,5 +117,6 @@ These need the admin. Tell the user plainly, and say what to ask for:
 - A new account, or admin rights.
 - A lost SSH key, or a new computer to connect from. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and the old key stops working.
 - A bigger quota, or help when the quota is full.
+- A higher ceiling on memory, swap or cores. It applies to everyone, so say why it is needed.
 - Software that has to be installed for everyone.
 - Anything that asks for `sudo` or a password.

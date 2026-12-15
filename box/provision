@@ -1,7 +1,8 @@
 #!/bin/bash
-# Run once, as root, by cloud-init at first boot. Turns a fresh Debian image
-# into the box. In restore mode it also brings back the users and their homes
-# from the backup.
+# Run by firstboot, as root, in two parts: "provision first" turns a fresh
+# Debian image into the box up to its one reboot, and "provision second"
+# finishes it after the reboot. In restore mode the second part also brings
+# back the users and their homes from the backup.
 
 set -euo pipefail
 cd /opt/team-box
@@ -14,113 +15,185 @@ step() {
   echo "== $*"
 }
 
-step "packages"
-apt-get -q update
-apt-get -q -y install btrfs-progs btrbk restic nftables pwgen
-
-step "metadata firewall"
-# Only root may reach the instance metadata address, for good.
-printf '%s\n' '#!/usr/sbin/nft -f' 'flush ruleset' 'include "/etc/team-box/metadata.nft"' > /etc/nftables.conf
-systemctl enable nftables
-systemctl restart nftables
-
-step "data volume"
-for _ in $(seq 120); do
-  [ -b "$DATA_DEVICE" ] && break
-  sleep 5
-done
-[ -b "$DATA_DEVICE" ] || { echo "the data volume never appeared"; exit 1; }
-if [ -n "$(blkid -o value -s TYPE "$DATA_DEVICE" || true)" ]; then
-  echo "the data volume already holds a filesystem; refusing to format it"
+wait_for() {
+  for _ in $(seq 120); do
+    [ -b "$1" ] && return 0
+    sleep 5
+  done
+  echo "the $2 never appeared"
   exit 1
-fi
-if [ -n "$(ls -A /home)" ]; then
-  echo "/home is not empty; mounting over it would hide what is there"
-  exit 1
-fi
-# Simple quotas are turned on here because they only count what is written
-# afterwards.
-mkfs.btrfs -q -L team-box -O squota "$DATA_DEVICE"
-uuid=$(blkid -o value -s UUID "$DATA_DEVICE")
-mkdir -p /data
-# No nofail: a missing data volume must stop the boot.
-echo "UUID=$uuid /data btrfs noatime 0 0" >> /etc/fstab
-mount /data
-btrfs subvolume create /data/home
-echo "UUID=$uuid /home btrfs noatime,subvol=home 0 0" >> /etc/fstab
-systemctl daemon-reload
-mount /home
-mkdir -p /data/snapshots /data/replaced /data/restoring
-chmod 700 /data/replaced /data/restoring
+}
 
-step "configuration"
-install -d -m 755 /etc/team-box /var/lib/team-box /var/lib/team-box/usage
-install -d -m 700 /var/lib/team-box/system
-umask 077
-cat > /etc/team-box/backup.env <<EOF
-RESTIC_REPOSITORY='$RESTIC_REPOSITORY'
-RESTIC_PASSWORD='$RESTIC_PASSWORD'
-EOF
-umask 022
-cat > /etc/team-box/config <<EOF
+first() {
+  step "packages"
+  arch=$(dpkg --print-architecture)
+  apt-get -q update
+  apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch"
+
+  step "metadata firewall"
+  # Only root may reach the instance metadata address, for good.
+  printf '%s\n' '#!/usr/sbin/nft -f' 'flush ruleset' 'include "/etc/team-box/metadata.nft"' > /etc/nftables.conf
+  systemctl enable nftables
+  systemctl restart nftables
+
+  step "data volume"
+  wait_for "$DATA_DEVICE" "data volume"
+  wait_for "$SWAP_DEVICE" "swap disk"
+  if [ -n "$(blkid -o value -s TYPE "$DATA_DEVICE" || true)" ]; then
+    echo "the data volume already holds a filesystem; refusing to format it"
+    exit 1
+  fi
+  if [ -n "$(ls -A /home)" ]; then
+    echo "/home is not empty; mounting over it would hide what is there"
+    exit 1
+  fi
+  # Simple quotas are turned on here because they only count what is written
+  # afterwards.
+  mkfs.btrfs -q -L team-box -O squota "$DATA_DEVICE"
+  uuid=$(blkid -o value -s UUID "$DATA_DEVICE")
+  mkdir -p /data
+  # No nofail: a missing data volume must stop the boot.
+  echo "UUID=$uuid /data btrfs noatime 0 0" >> /etc/fstab
+  mount /data
+  btrfs subvolume create /data/home
+  echo "UUID=$uuid /home btrfs noatime,subvol=home 0 0" >> /etc/fstab
+  mkdir -p /data/snapshots /data/replaced /data/restoring
+  chmod 700 /data/replaced /data/restoring
+
+  step "/tmp and /var/tmp"
+  # Both live on the data volume, in one subvolume with a tenth of its space,
+  # so nobody can fill the root disk, and a file in /tmp is not held in
+  # memory. The fstab entry for /tmp takes the place of systemd's tmp.mount.
+  btrfs subvolume create /data/tmp
+  install -d -m 1777 /data/tmp/tmp /data/tmp/var-tmp
+  cp -a /var/tmp/. /data/tmp/var-tmp/
+  btrfs qgroup limit "$(($(blockdev --getsize64 "$DATA_DEVICE") / 10))" /data/tmp
+  echo "/data/tmp/tmp /tmp none bind,x-systemd.requires-mounts-for=/data 0 0" >> /etc/fstab
+  echo "/data/tmp/var-tmp /var/tmp none bind,x-systemd.requires-mounts-for=/data 0 0" >> /etc/fstab
+
+  step "configuration"
+  install -d -m 755 /etc/team-box /var/lib/team-box /var/lib/team-box/usage
+  install -d -m 700 /var/lib/team-box/system /var/lib/team-box/record
+  cat > /etc/team-box/config <<EOF
 DEPLOYMENT='$DEPLOYMENT'
 DEFAULT_QUOTA='$DEFAULT_QUOTA'
 VERSION='$VERSION'
+DATA_DEVICE='$DATA_DEVICE'
+DATA_IOPS='$DATA_IOPS'
+DATA_THROUGHPUT='$DATA_THROUGHPUT'
+SWAP_DEVICE='$SWAP_DEVICE'
 EOF
-install -m 644 etc/excludes /etc/team-box/excludes
-touch /etc/team-box/quotas
-install -m 755 sbin/* /usr/local/sbin/
-install -m 644 systemd/* /etc/systemd/system/
+  cat > /etc/team-box/limits <<EOF
+# The size of the swap area, and the most swap, memory and cores one person
+# can have. Each is a number of GB (cores for user_cores) or "recommended",
+# which follows the machine's size. Change them with team-box-limits.
+swap=$SWAP
+user_swap=$USER_SWAP
+user_memory=$USER_MEMORY
+user_cores=$USER_CORES
+EOF
+  install -m 644 etc/excludes /etc/team-box/excludes
+  touch /etc/team-box/quotas
+  install -m 755 sbin/* /usr/local/sbin/
+  install -m 644 systemd/* /etc/systemd/system/
+  systemctl daemon-reload
+  # The limits, the swap area and the disk model are set at every boot,
+  # before anyone can sign in.
+  systemctl enable team-box-limits.service
 
-cat > /etc/ssh/sshd_config.d/team-box.conf <<EOF
+  step "kernel"
+  # Debian's cloud kernel is built without zswap, the compressed cache in
+  # front of swap. The generic kernel of the same version has it, off by
+  # default. The cloud kernel is removed so the generic one is the only one
+  # to boot, now and after updates.
+  echo 'linux-base linux-base/removing-running-kernel boolean false' | debconf-set-selections
+  cloud=$(dpkg-query -W -f '${Package} ${Status}\n' 'linux-image-*cloud*' 2>/dev/null | awk '/ installed$/ { print $1 }')
+  # shellcheck disable=SC2086
+  [ -z "$cloud" ] || apt-get -q -y purge $cloud
+  echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT zswap.enabled=1"' > /etc/default/grub.d/90-team-box.cfg
+  update-grub
+  ls /boot/vmlinuz-*"-$arch" >/dev/null
+}
+
+second() {
+  step "kernel check"
+  case $(uname -r) in
+    *cloud*) echo "the box booted the cloud kernel again, not the generic one"; exit 1 ;;
+  esac
+  [ "$(cat /sys/module/zswap/parameters/enabled)" = Y ] || { echo "the compressed swap cache is not on"; exit 1; }
+
+  step "secrets and sign-in"
+  umask 077
+  cat > /etc/team-box/backup.env <<EOF
+RESTIC_REPOSITORY='$RESTIC_REPOSITORY'
+RESTIC_PASSWORD='$RESTIC_PASSWORD'
+EOF
+  umask 022
+  cat > /etc/ssh/sshd_config.d/team-box.conf <<EOF
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
 AuthorizedKeysFile .ssh/authorized_keys
 EOF
-install -m 644 etc/sshd-invites.conf /etc/ssh/sshd_config.d/team-box-invites.conf
-groupadd --system team-box-invited
-sshd -t
-# Users have keys and no passwords, so admins use sudo without one. Any user
-# may run the enrol helper, with no arguments; it acts only on its caller.
-printf '%s\n' '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' \
-  'ALL ALL=(root) NOPASSWD: /usr/local/sbin/team-box-enrol-helper ""' > /etc/sudoers.d/team-box
-chmod 440 /etc/sudoers.d/team-box
-visudo -c -q
+  install -m 644 etc/sshd-invites.conf /etc/ssh/sshd_config.d/team-box-invites.conf
+  groupadd --system team-box-invited
+  sshd -t
+  # Users have keys and no passwords, so admins use sudo without one. Any user
+  # may run the enrol helper, with no arguments; it acts only on its caller.
+  printf '%s\n' '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' \
+    'ALL ALL=(root) NOPASSWD: /usr/local/sbin/team-box-enrol-helper ""' > /etc/sudoers.d/team-box
+  chmod 440 /etc/sudoers.d/team-box
+  visudo -c -q
 
-# shellcheck disable=SC1091
-. /opt/team-box/lib.sh
-load_backup_env
+  # shellcheck disable=SC1091
+  . /opt/team-box/lib.sh
+  load_backup_env
 
-if [ "$MODE" = restore ]; then
-  step "restore from the backup"
-  restic cat config >/dev/null || die "the backup repository cannot be opened"
-  bash /opt/team-box/restore-box
-else
-  step "backup repository"
-  restic cat config >/dev/null 2>&1 || restic init
-fi
+  if [ "$MODE" = restore ]; then
+    step "restore from the backup"
+    restic cat config >/dev/null || die "the backup repository cannot be opened"
+    bash /opt/team-box/restore-box
+  else
+    step "backup repository"
+    restic cat config >/dev/null 2>&1 || restic init
+  fi
 
-if [ -n "$ADMIN_USER" ] && ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
-  step "admin $ADMIN_USER"
-  team-box-add-user --admin "$ADMIN_USER" "$ADMIN_KEY"
-fi
+  if [ -n "$ADMIN_USER" ] && ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
+    step "admin $ADMIN_USER"
+    team-box-add-user --admin "$ADMIN_USER" "$ADMIN_KEY"
+  fi
 
-step "services"
-write_btrbk_conf
-sync_invites
-systemctl daemon-reload
-systemctl disable --now btrbk.timer 2>/dev/null || true
-systemctl restart ssh
-systemctl enable team-box-invites.service
-systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer
+  step "services"
+  write_btrbk_conf
+  sync_invites
+  systemctl daemon-reload
+  systemctl disable --now btrbk.timer 2>/dev/null || true
+  systemctl restart ssh
+  systemctl enable team-box-invites.service
+  systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer team-box-record.timer
 
-step "first snapshot and backup"
-team-box-backup
+  step "first snapshot and backup"
+  team-box-backup
+  team-box-record
 
-step "self-check"
-findmnt -n /home >/dev/null
-[ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
-systemctl is-active --quiet team-box-backup.timer
-team-box-status
-echo "ready"
+  step "self-check"
+  findmnt -n /home >/dev/null
+  for dir in /tmp /var/tmp; do
+    [ "$(findmnt -n -o FSTYPE "$dir")" = btrfs ] || { echo "$dir is not on the data volume"; exit 1; }
+    [ "$(stat -c %a "$dir")" = 1777 ] || { echo "$dir has the wrong permissions"; exit 1; }
+  done
+  swapon --show=NAME --noheadings | grep -q . || { echo "no swap is in use"; exit 1; }
+  [ -s /etc/systemd/system/user-.slice.d/team-box.conf ] || { echo "the limits were not written"; exit 1; }
+  ! dpkg -s systemd-oomd >/dev/null 2>&1 || { echo "systemd-oomd is installed"; exit 1; }
+  [ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
+  systemctl is-active --quiet team-box-backup.timer
+  team-box-limits show
+  team-box-status
+  echo "ready"
+}
+
+case ${1:-} in
+  first) first ;;
+  second) second ;;
+  *) echo "usage: provision first|second" >&2; exit 2 ;;
+esac

@@ -18,6 +18,22 @@ Parameters:
   VolumeSize:
     Type: Number
     MinValue: 1
+  SwapDisk:
+    Type: Number
+    MinValue: 1
+    Description: The size of the swap disk in GB. A disk can grow but never shrink.
+  Swap:
+    Type: String
+    Default: recommended
+  UserSwap:
+    Type: String
+    Default: recommended
+  UserMemory:
+    Type: String
+    Default: recommended
+  UserCores:
+    Type: String
+    Default: recommended
   SshRange:
     Type: String
   DefaultQuota:
@@ -224,6 +240,11 @@ Resources:
         admin_key=${AdminKey}
         instance_type=${InstanceType}
         volume_size=${VolumeSize}
+        swap_disk=${SwapDisk}
+        swap=${Swap}
+        user_swap=${UserSwap}
+        user_memory=${UserMemory}
+        user_cores=${UserCores}
         ssh_range=${SshRange}
         default_quota=${DefaultQuota}
         domain=${Domain}

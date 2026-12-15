@@ -1,0 +1,6 @@
+[Unit]
+Description=team-box: record each person's peaks, programs ended and time held back
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team-box-record

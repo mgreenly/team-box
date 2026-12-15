@@ -1,6 +1,7 @@
 #!/bin/bash
-# Prove that snapshots, backup, restore and invites work, with test users and a known
-# file. The test users and their data are removed at the end.
+# Prove that snapshots, backup, restore, invites and the limits on memory and cores
+# work, with test users and a known file. The test users and their data are removed
+# at the end.
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -9,8 +10,11 @@ usage() {
   cat <<TXT
 usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
-  --rebuild        run all four proofs; the fourth destroys and rebuilds the machine
-  --skip-rebuild   leave out the fourth proof
+  --rebuild        run every proof; the fifth destroys and rebuilds the machine
+  --skip-rebuild   leave out the fifth proof
+  --fill-pool      in the fourth proof, also fill the memory all users share until it
+                   runs out; the box is slow for a minute, and the largest program
+                   running then is ended, which may be a real person's
   --as NAME        the admin to connect as, default the first admin
   --ssh-key FILE   the private key to connect with, when it is not SSH's default
 
@@ -18,17 +22,19 @@ Proves:
   1. a user restores a file from a local snapshot, without root
   2. a user's home is restored from the backup to a point before a change
   3. a new user joins by invite, and invites end, renew and lock as they should
-  4. the machine is destroyed and the box restored from the account alone
+  4. one person's memory and cores stop at their maximums, and nobody else is
+     touched; with --fill-pool, the box stays usable when the shared pool runs out
+  5. the machine is destroyed and the box restored from the account alone
 and checks the box's safeguards along the way.
 TXT
   exit 2
 }
 
-parse "profile region deployment as ssh-key" "rebuild skip-rebuild" "$@"
+parse "profile region deployment as ssh-key" "rebuild skip-rebuild fill-pool" "$@"
 begin
 if [ "${OPT_rebuild:-}" = "${OPT_skip_rebuild:-}" ]; then
-  die "Say whether the fourth proof may run: it destroys the machine and rebuilds it from the backups." \
-    "Add --rebuild once the admin has agreed to that, or --skip-rebuild to run only the first two proofs. procedures/verify.md explains what to tell the admin."
+  die "Say whether the fifth proof may run: it destroys the machine and rebuilds it from the backups." \
+    "Add --rebuild once the admin has agreed to that, or --skip-rebuild to leave it out. procedures/verify.md explains what to tell the admin."
 fi
 load_settings
 need_box
@@ -68,10 +74,10 @@ backup() {
   box_sudo team-box-backup || die "A snapshot and backup run failed on the box. Its reason is above." "Follow procedures/status.md, fix the cause, and run verify again."
 }
 
+# The test users for memory and cores are tbload1, tbload2 and on.
 remove_tester() {
   local name removed=no
-  for name in "$tester" "$invitee"; do
-    box_sudo "id -u $name" > /dev/null 2>&1 || continue
+  for name in $(box_sudo "getent passwd" | cut -d: -f1 | grep -xE "$tester|$invitee|tbload[0-9]+"); do
     box_sudo "team-box-remove-user $name" > /dev/null
     removed=yes
   done
@@ -178,6 +184,19 @@ check "a user cannot change the box's own files" as_tester '
   ! touch /opt/team-box/lib.sh
 '
 check "a user cannot read another user's snapshots" as_tester "! ls /data/snapshots/$admin/"
+check "the box runs the generic kernel with the compressed swap cache on" as_tester \
+  'case $(uname -r) in *cloud*) exit 1 ;; esac; grep -qx Y /sys/module/zswap/parameters/enabled'
+check "swap is in use, on its own disk" as_tester '[ "$(wc -l < /proc/swaps)" -gt 1 ]'
+check "systemd-oomd is not installed, and cron is not installed" as_tester \
+  '! dpkg -s systemd-oomd > /dev/null 2>&1 && ! command -v crontab'
+check "a user's memory, swap and cores have their maximums" as_tester '
+  d=/sys/fs/cgroup/user.slice/user-$(id -u).slice
+  [ "$(cat $d/memory.max)" != max ] && [ "$(cat $d/memory.swap.max)" != max ] && ! grep -q "^max " $d/cpu.max'
+check "the test user lingers, as every user does" as_tester '[ -f /var/lib/systemd/linger/$USER ]'
+check "/tmp and /var/tmp are on the data volume, open to all like before" as_tester '
+  for d in /tmp /var/tmp; do [ "$(findmnt -n -o FSTYPE $d)" = btrfs ] && [ "$(stat -c %a $d)" = 1777 ] || exit 1; done'
+check "a user cannot write anywhere on the root disk" as_tester \
+  '[ -z "$(find / -xdev -writable \( -type f -o -type d \) 2> /dev/null | grep -vxE "/tmp|/var/tmp" | head -n 1)" ]'
 check "a user cannot read another user's home" as_tester "! ls /home/$admin/"
 
 listing=$(box_sudo "team-box-restic ls --host $DEPLOYMENT --tag user:$tester latest")
@@ -293,10 +312,179 @@ say ""
 
 # ------------------------------------------------------------------ proof 4
 
-if [ "${OPT_skip_rebuild:-}" = yes ]; then
-  say "Proof 4: left out, as asked"
+say "Proof 4: one person's memory and cores stop at their maximums"
+box_sudo team-box-limits values > "$WORK/values"
+value() {
+  awk -F= -v k="$1" '$1 == k { print $2 }' "$WORK/values"
+}
+
+# Programs for the test users. A hog takes 64 MB more, of data that does
+# not compress, every moment until it is ended. A keeper holds 100 MB and
+# waits.
+cat > "$WORK/hog.py" <<'PY'
+import os, time
+held = []
+while True:
+    held.append(os.urandom(64 << 20))
+    time.sleep(0.02)
+PY
+cat > "$WORK/keeper.py" <<'PY'
+import sys, time
+held = bytearray(100 << 20)
+for i in range(0, len(held), 4096):
+    held[i] = 1
+time.sleep(int(sys.argv[1]))
+PY
+
+# add_load NAME: a test user for this proof, with its key and programs.
+add_load() {
+  ssh-keygen -q -t ed25519 -N '' -C team-box-verify -f "$WORK/$1"
+  box_sudo "team-box-add-user $(quoted "$1" "$(cat "$WORK/$1.pub")")" > /dev/null ||
+    die "The box could not add the test user '$1'. Its reason is above."
+  as_user "$1" 'cat > hog.py' < "$WORK/hog.py"
+  as_user "$1" 'cat > keeper.py' < "$WORK/keeper.py"
+}
+
+as_user() {
+  local name=$1
+  shift
+  if [ "$name" = "$tester" ]; then
+    SSH_IDENTITY=$WORK/tester box_ssh "$name" "$@"
+  else
+    SSH_IDENTITY=$WORK/$name box_ssh "$name" "$@"
+  fi
+}
+
+# Seconds an admin waits to sign in and use sudo, or "failed".
+admin_works() {
+  local start=$SECONDS
+  if box_ssh "$admin" 'sudo -n true && ls /home > /dev/null' < /dev/null > /dev/null 2>&1; then
+    echo $((SECONDS - start))
+  else
+    echo failed
+  fi
+}
+
+# The most recent kernel line about a program ended for memory.
+last_kill() {
+  box_sudo "journalctl -k -q --since '-10 min' --no-pager | grep 'oom-kill:' | tail -n 1"
+}
+
+as_user "$tester" 'cat > hog.py' < "$WORK/hog.py"
+as_user "$tester" 'cat > keeper.py' < "$WORK/keeper.py"
+add_load tbload1
+# shellcheck disable=SC2034 # read inside eval
+tester_uid=$(as_user "$tester" 'id -u')
+
+as_user "$tester" 'nohup python3 keeper.py 900 > /dev/null 2>&1 < /dev/null &'
+as_user tbload1 'nohup python3 keeper.py 900 > /dev/null 2>&1 < /dev/null &'
+sleep 3
+start=$SECONDS
+as_user "$tester" 'python3 hog.py; echo "exit=$?"' > "$WORK/hog-own" 2>&1 < /dev/null || true
+took=$((SECONDS - start))
+check "a program that passes its owner's most memory and swap is ended (after $took s)" grep -q 'exit=137' "$WORK/hog-own"
+check "it was ended at its owner's own maximum, not the pool's" \
+  eval 'last_kill | grep -q "oom_memcg=/user.slice/user-$tester_uid.slice,"'
+check "the owner's other program carries on" as_user "$tester" 'pgrep -f keeper.py'
+check "a second user's program carries on" as_user tbload1 'pgrep -f keeper.py'
+check "and the second user signs in as before" as_user tbload1 true
+
+cores=$(value cores)
+user_cores=$(value user_cores)
+# The user wants every core and one more; a second user wants one core.
+busy=$(awk -v c="$cores" 'BEGIN { printf "%d", c + 1 }')
+as_user "$tester" "for i in \$(seq $busy); do timeout 30 sh -c 'while :; do :; done' & done; wait" < /dev/null > /dev/null 2>&1 &
+first=$!
+as_user tbload1 "timeout 30 sh -c 'while :; do :; done'" < /dev/null > /dev/null 2>&1 &
+second=$!
+sleep 8
+# Cores used over 10 s by each, in hundredths, from the kernel's count.
+measure='
+  use() { awk "/^usage_usec/ { print \$2 }" /sys/fs/cgroup/user.slice/user-$(id -u "$1").slice/cpu.stat; }
+  a=$(use "$1"); b=$(use "$2"); sleep 10
+  echo $((($(use "$1") - a) / 100000)) $((($(use "$2") - b) / 100000))'
+used=$(box_ssh "$admin" "$(quoted bash -c "$measure" _ "$tester" tbload1)")
+signed=$(admin_works)
+wait "$first" "$second" 2> /dev/null || true
+read -r used_a used_b <<< "$used"
+# What each should get: the user up to their maximum, the second user one
+# core when the cores allow, and an equal part when they do not.
+expect=$(awk -v c="$cores" -v m="$user_cores" 'BEGIN {
+  a = m; if (a > c - 0.5) a = c - 0.5; if (a < c / 2) a = (m < c / 2 ? m : c / 2)
+  b = c - a; if (b > 1) b = 1; if (b > m) b = m
+  printf "%d %d %d", m * 100, b * 80, a * 100 }')
+read -r most_a least_b _ <<< "$expect"
+check "a user's work stays at their most cores ($(awk -v u="$used_a" 'BEGIN { print u / 100 }') used of $user_cores)" \
+  [ "$used_a" -le $((most_a + most_a / 10 + 5)) ]
+check "a second user's work gets its share ($(awk -v u="$used_b" 'BEGIN { print u / 100 }') cores)" [ "$used_b" -ge "$least_b" ]
+check "an admin signs in and works meanwhile" [ "$signed" != failed ]
+as_user "$tester" 'pkill -u "$USER" -f keeper.py' || true
+as_user tbload1 'pkill -u "$USER" -f keeper.py' || true
+
+if [ "${OPT_fill_pool:-}" = yes ]; then
+  # Enough users, each at their own maximum of memory and swap, to want more
+  # than the pool and the whole swap area together.
+  load=$(awk -v p="$(value pool_mib)" -v s="$(value swap_area_gib)" -v m="$(value user_memory_mib)" -v w="$(value user_swap_mib)" \
+    'BEGIN { printf "%d", (p + s * 1024) / (m + w) + 2 }')
+  if [ "$load" -gt 10 ]; then
+    say "  ----  the pool: left out; filling it on a machine this large would take $load test users"
+  else
+    names=""
+    for n in $(seq "$load"); do
+      [ "$n" -eq 1 ] || add_load "tbload$n"
+      names="$names tbload$n"
+    done
+    say "  ....  filling the pool with $load test users; the box is slow for about a minute"
+    rm -f "$WORK"/pool-* "$WORK/admin-tries" "$WORK/stop"
+    start=$SECONDS
+    for name in $names; do
+      as_user "$name" 'python3 hog.py; echo "exit=$?"' > "$WORK/pool-$name" 2>&1 < /dev/null &
+    done
+    (
+      while [ ! -f "$WORK/stop" ]; do
+        admin_works >> "$WORK/admin-tries"
+        sleep 3
+      done
+    ) &
+    tries=$!
+    sleep 15
+    (box_sudo team-box-backup > /dev/null 2>&1; echo $? > "$WORK/backup-code") &
+    backup_run=$!
+    ended=""
+    while [ $((SECONDS - start)) -lt 300 ]; do
+      ended=$(grep -l 'exit=' "$WORK"/pool-* 2> /dev/null || true)
+      [ -z "$ended" ] || break
+      sleep 1
+    done
+    took=$((SECONDS - start))
+    sleep 1
+    # shellcheck disable=SC2034 # read inside eval
+    alive=$(box_sudo "pgrep -c -f '^python3 hog.py'" || echo 0)
+    # shellcheck disable=SC2034 # read inside eval
+    kill_line=$(last_kill || true)
+    box_sudo "pkill -f '^python3 hog.py'" || true
+    wait "$backup_run" 2> /dev/null || true
+    touch "$WORK/stop"
+    wait "$tries" 2> /dev/null || true
+    wait 2> /dev/null || true
+    check "when the pool runs out, one program is ended (after $took s)" \
+      eval '[ -n "$ended" ] && [ "$(echo "$ended" | wc -l)" -eq 1 ] && [ "$alive" -eq $((load - 1)) ]'
+    check "it was ended by the pool's limit" eval 'grep -q "oom_memcg=/user.slice," <<< "$kill_line"'
+    check "an admin signed in and worked throughout ($(grep -c . "$WORK/admin-tries") tries, the slowest $(grep -v failed "$WORK/admin-tries" | sort -n | tail -n 1) s)" \
+      eval '[ -s "$WORK/admin-tries" ] && ! grep -q failed "$WORK/admin-tries"'
+    check "a backup run during it finished" eval '[ "$(cat "$WORK/backup-code" 2> /dev/null)" = 0 ]'
+    check "status names the program ended and its owner" \
+      eval 'box_sudo team-box-status | grep -E "tbload[0-9]+ .*the pool ran out"'
+  fi
 else
-  say "Proof 4: the machine is destroyed and the box restored from the account alone"
+  say "  ----  the pool: left out; add --fill-pool to run it"
+fi
+say ""
+
+if [ "${OPT_skip_rebuild:-}" = yes ]; then
+  say "Proof 5: left out, as asked"
+else
+  say "Proof 5: the machine is destroyed and the box restored from the account alone"
   uid_before=$(as_tester 'id -u')
   # An invite left pending, which the rebuild must end.
   # shellcheck disable=SC2034 # read inside eval
@@ -322,6 +510,13 @@ else
   check_not "no password works after the rebuild, a pending invite's included" eval 'invitee_password "$pending" < /dev/null'
   check "status names the user whose invite was pending, to be invited again" \
     eval 'grep -q "^$invitee .*invite them again" <<< "$(output box_sudo team-box-status)"'
+  check "the limits are in place, and the users linger" as_tester '
+    [ "$(cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max)" != max ] &&
+    [ -f /var/lib/systemd/linger/$USER ]'
+  check "the generic kernel runs, with the compressed swap cache, and swap is in use" as_tester \
+    'case $(uname -r) in *cloud*) exit 1 ;; esac; grep -qx Y /sys/module/zswap/parameters/enabled && [ "$(wc -l < /proc/swaps)" -gt 1 ]'
+  check "/tmp and /var/tmp are on the data volume" as_tester \
+    '[ "$(findmnt -n -o FSTYPE /tmp)" = btrfs ] && [ "$(findmnt -n -o FSTYPE /var/tmp)" = btrfs ]'
 fi
 say ""
 

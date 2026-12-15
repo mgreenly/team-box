@@ -1,0 +1,50 @@
+#!/bin/bash
+# Show how the box's machine divides between the system and the people on
+# it, or change the most memory, swap and cores one person can have. A change
+# takes effect at once, for everyone, without a restart.
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  cat <<TXT
+usage: scripts/limits [--profile NAME] [options]
+
+  --user-memory GB   the most memory one person can have
+  --user-swap GB     the most swap one person can have
+  --user-cores N     the most cores one person can have, such as 1 or 0.5
+                     Each takes a number, or "recommended" to follow the machine's size.
+  --region NAME      the AWS region, when none is remembered and the profile sets none
+  --deployment NAME  which box, default the remembered one, else team-box
+  --as NAME          the admin to connect as, default the first admin
+  --ssh-key FILE     the private key to connect with, when it is not SSH's default
+
+Without a figure it only shows the plan and the figures in force. The size of
+the swap area changes with a move: scripts/resize.
+TXT
+  exit 2
+}
+
+parse "profile region deployment as ssh-key user-memory user-swap user-cores" "" "$@"
+begin
+load_settings
+need_box
+
+pairs=()
+for name in user-memory user-swap user-cores; do
+  var=OPT_${name//-/_}
+  [ -z "${!var:-}" ] || pairs+=("$name" "$(figure_option "${!var}")")
+done
+
+if [ ${#pairs[@]} -eq 0 ]; then
+  box_sudo team-box-limits show || die "The box could not show its limits. Its reason is above."
+  exit 0
+fi
+
+box_sudo "team-box-limits set $(quoted "${pairs[@]}")" > "$WORK/limits" 2> "$WORK/limits-error" || {
+  problem=$(sed 's/^team-box: //' "$WORK/limits-error")
+  die "The box refused: $problem." "Choose a figure inside the range it names, or \"recommended\"."
+}
+cat "$WORK/limits"
+say ""
+say "In force now, for everyone signed in and everyone who signs in later."

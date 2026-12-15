@@ -1,19 +1,23 @@
 # Verify
 
-Proves that the box's protection really works, by doing it: with test users and a known file, it restores from a snapshot, restores from the backups, takes an invited user through joining, then destroys the machine and rebuilds it from the account.
+Proves that the box's protection really works, by doing it: with test users and a known file, it restores from a snapshot, restores from the backups, takes an invited user through joining, runs test users into their memory and core maximums, then destroys the machine and rebuilds it from the account.
 
 Run it after setup, and again whenever the admin wants proof.
 
 ## Tell the admin first
 
-The fourth proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
+The fifth proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
 
-On a box people are using, agree on a time, or leave the fourth proof out. The first three proofs disturb nobody.
+The fourth proof keeps a core or more busy for half a minute, which people on the box may notice. With `--fill-pool` it also **fills the memory all users share until it runs out**: for about a minute the box is slow, and when the pool runs out the box ends the largest program running, which may be a real person's.
+
+On a box people are using, agree on a time, or leave those parts out. The first three proofs disturb nobody.
 
 The script makes the choice explicit. It runs only with one of:
 
-- `--rebuild`: all four proofs. Pass it only after the admin has agreed to the machine being destroyed and rebuilt.
-- `--skip-rebuild`: the first three proofs only.
+- `--rebuild`: every proof. Pass it only after the admin has agreed to the machine being destroyed and rebuilt.
+- `--skip-rebuild`: every proof but the fifth.
+
+Add `--fill-pool` only after the admin has agreed to the pool being filled. On a new box, before people use it, both are safe and worth doing.
 
 ## Run it
 
@@ -30,17 +34,18 @@ Add `--region NAME` if the profile names none, `--deployment NAME` if the box is
 1. **A user restores a file from a local snapshot, without root.** The test user copies the known file out of their own snapshot.
 2. **A home is restored from S3 to a point before a change.** The known file is as it was, and a file made after that point is gone.
 3. **A new user joins by invite.** While the invite is pending, the password gives no shell, command, file transfer or forwarding, and other users still cannot sign in with a password. Something that is not a key is refused; a second key replaces the first; the first sign-in with the key ends the password. Inviting again replaces the password, and for a user with a key needs `--replace-keys` and removes that key. An invite that runs out takes its password and any unproven key with it. Locking a user ends their live session and keeps their home and backups.
-4. **The machine is destroyed and the box restored from the account alone.** Afterwards the users connect with no SSH warning, have the same user numbers and own their files, and the address is the same. No password works, and status names the user whose invite was pending.
+4. **Memory and cores.** A test user's program that passes their most memory and swap is ended, at their own maximum; their other program and a second user's carry on. A test user who wants every core stays at their most cores, while a second user gets their share and an admin signs in. With `--fill-pool`, enough test users to want more than the pool and the swap together fill it: an admin signs in and works throughout, a backup finishes, one program is ended when the pool runs out, and status names it.
+5. **The machine is destroyed and the box restored from the account alone.** Afterwards the users connect with no SSH warning, have the same user numbers and own their files, and the address is the same. No password works, and status names the user whose invite was pending. The limits, the kernel, swap and `/tmp` are as before.
 
-Along the way it checks the safeguards: a user who is not root cannot reach the instance's credentials, the backup password, the box's own files, or anyone else's home or snapshots; folders that are left out of backups are absent from S3 and present in snapshots, and `.git` is in both; and a delete made with the box's own credentials leaves the earlier version in the bucket.
+Along the way it checks the safeguards: a user who is not root cannot reach the instance's credentials, the backup password, the box's own files, or anyone else's home or snapshots; folders that are left out of backups are absent from S3 and present in snapshots, and `.git` is in both; a delete made with the box's own credentials leaves the earlier version in the bucket; the box runs the generic kernel with its compressed swap cache, and swap; a user has their maximums and lingers; `/tmp` and `/var/tmp` are on the data volume; a user can write nowhere on the root disk; and neither `systemd-oomd` nor cron is installed.
 
-Every check is made with the test users, `tbverify` and `tbinvite`. It ends by removing them, with their homes, snapshots and backups. The invited user's password is typed by a helper program, so nobody has to.
+Every check is made with test users: `tbverify`, `tbinvite`, and `tbload1` and on. It ends by removing them, with their homes, snapshots and backups. The invited user's password is typed by a helper program, so nobody has to.
 
 After a rebuild, run `scripts/status` with the same options. It lists every real user with a fresh snapshot and backup, which shows the admin that everyone's account and home came back, not only the test user's.
 
 ## Report
 
-Every check prints `pass` or `FAIL`. Tell the admin the result of each of the four proofs.
+Every check prints `pass` or `FAIL`. Tell the admin the result of each proof, with the times it printed: how long a program took to be ended, and how slow the admin's sign-ins were while the pool was full.
 
 - **"Verified: every check passed."** The box does what it promises.
 - **Any FAIL:** tell the admin which, word for word. Do not rely on the backups until it is understood. Give the admin the whole output to keep; do not save it in this checkout.

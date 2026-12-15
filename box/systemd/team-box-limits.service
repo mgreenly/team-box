@@ -1,0 +1,14 @@
+[Unit]
+Description=team-box: set the swap area, the memory and core limits and the disk model
+# Before anyone can sign in, and before the slices of lingering users start.
+After=local-fs.target
+Before=systemd-logind.service ssh.service
+RequiresMountsFor=/data
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/team-box-limits boot
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,236 @@
+#!/bin/bash
+# The system's part, the pool all people share, and each person's most
+# memory, swap and cores. The four figures from setup are kept in one file,
+# /etc/team-box/limits; everything else is worked out from the machine's real
+# size every time they are applied, at every boot among others.
+#
+#   team-box-limits show                     the plan and the figures in force
+#   team-box-limits values                   the same, as key=value lines
+#   team-box-limits set NAME VALUE...        change figures; NAME is swap,
+#                                            user-swap, user-memory or user-cores,
+#                                            VALUE a number or "recommended"
+#   team-box-limits store NAME VALUE...      record figures for the machine the box
+#                                            moves to, checked at its next boot
+#   team-box-limits apply                    write the limits and the disk model
+#   team-box-limits boot                     make the swap area, then apply
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+LIMITS=$STATE/limits
+UNITS=/etc/systemd/system
+
+usage() {
+  cat >&2 <<EOF
+usage: team-box-limits show | values | apply | boot
+       team-box-limits set | store NAME VALUE [NAME VALUE...]
+NAME is swap, user-swap, user-memory or user-cores; VALUE a number or "recommended".
+EOF
+  exit 2
+}
+
+figure_of() {
+  awk -F= -v k="$1" '$1 == k { v = $2 } END { print v == "" ? "recommended" : v }' "$LIMITS"
+}
+
+# Work out every figure for this machine into L_<name>. Figures given as
+# NAME=VALUE arguments replace those in the file.
+compute() {
+  local key value swap user_swap user_memory user_cores disk=""
+  # shellcheck disable=SC2046
+  unset $(compgen -v L_)
+  swap=$(figure_of swap) user_swap=$(figure_of user_swap)
+  user_memory=$(figure_of user_memory) user_cores=$(figure_of user_cores)
+  for key in "$@"; do printf -v "${key%%=*}" '%s' "${key#*=}"; done
+  [ -b "$SWAP_DEVICE" ] && disk=$(($(blockdev --getsize64 "$SWAP_DEVICE") / 1073741824))
+  while IFS='=' read -r key value; do
+    printf -v "L_$key" '%s' "$value"
+  done < <(awk -f /opt/team-box/limits.awk -v kind=kernel \
+    -v memory="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" -v cores="$(nproc)" \
+    -v swap="$swap" -v user_swap="$user_swap" -v user_memory="$user_memory" -v user_cores="$user_cores" \
+    -v swap_disk="$disk")
+}
+
+plan() {
+  local disk=""
+  [ -b "$SWAP_DEVICE" ] && disk=$(($(blockdev --getsize64 "$SWAP_DEVICE") / 1073741824))
+  awk -f /opt/team-box/limits.awk -v kind=kernel -v out=plan \
+    -v memory="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" -v cores="$(nproc)" \
+    -v swap="$(figure_of swap)" -v user_swap="$(figure_of user_swap)" \
+    -v user_memory="$(figure_of user_memory)" -v user_cores="$(figure_of user_cores)" -v swap_disk="$disk"
+}
+
+# Write a file only when its content changes. Prints "changed" when it did.
+put() {
+  local file=$1 text=$2
+  if [ "$(cat "$file" 2>/dev/null || true)" != "$text" ]; then
+    mkdir -p "$(dirname "$file")"
+    printf '%s\n' "$text" > "$file.new"
+    mv "$file.new" "$file"
+    echo changed
+  fi
+}
+
+apply() {
+  local changed="" head="# Written by team-box-limits from /etc/team-box/limits. Changes made here are lost."
+  compute
+  [ "$L_too_small" = no ] || die "this machine is too small: what the system keeps leaves less than 1 GB for people"
+
+  # The pool: everything but the system's part, shared by all people, admins
+  # included. Users weigh the same on the CPU and the disk, and the system
+  # twice all users together.
+  changed+=$(put "$UNITS/user.slice.d/team-box.conf" "$head
+[Slice]
+MemoryMax=${L_pool_mib}M
+CPUWeight=100
+IOWeight=100")
+  # Each person: their most memory, swap and cores. None of it is reserved.
+  changed+=$(put "$UNITS/user-.slice.d/team-box.conf" "$head
+[Slice]
+MemoryMax=${L_user_memory_mib}M
+MemorySwapMax=${L_user_swap_mib}M
+CPUQuota=${L_user_cores_percent}%
+CPUWeight=100
+IOWeight=100")
+  changed+=$(put "$UNITS/system.slice.d/team-box.conf" "$head
+[Slice]
+CPUWeight=200
+IOWeight=200")
+  # A reload applies the new figures to the slices that exist, too.
+  [ -z "$changed" ] || systemctl daemon-reload
+
+  disk_model
+}
+
+# Disk weights need the kernel's io.cost, told the data volume's real limits
+# and held to them. Its own model takes an EBS volume for several times
+# faster than it is, and never sees it as busy.
+disk_model() {
+  local dev bps
+  [ -w /sys/fs/cgroup/io.cost.model ] || { echo "team-box: this kernel has no io.cost; disk weights are not in force" >&2; return 0; }
+  dev=$(lsblk -dno MAJ:MIN "$(readlink -f "$DATA_DEVICE")" | tr -d ' ')
+  bps=$((DATA_THROUGHPUT * 1048576))
+  echo "$dev ctrl=user model=linear rbps=$bps rseqiops=$DATA_IOPS rrandiops=$DATA_IOPS wbps=$bps wseqiops=$DATA_IOPS wrandiops=$DATA_IOPS" > /sys/fs/cgroup/io.cost.model
+  echo "$dev enable=1 ctrl=user rpct=95 rlat=10000 wpct=95 wlat=10000 min=50 max=100" > /sys/fs/cgroup/io.cost.qos
+}
+
+# The swap area: made new at every boot, at the size from the figures, on
+# its own disk. Nothing in it outlives a restart.
+make_swap() {
+  local dev
+  compute
+  dev=$(readlink -f "$SWAP_DEVICE")
+  for _ in $(seq 60); do
+    [ -b "$dev" ] && break
+    sleep 1
+    dev=$(readlink -f "$SWAP_DEVICE")
+  done
+  [ -b "$dev" ] || die "the swap disk is missing"
+  if swapon --show=NAME --noheadings | grep -qx "$dev"; then swapoff "$dev"; fi
+  mkswap -f "$dev" "$((L_swap_area_gib * 1048576))" >/dev/null
+  swapon "$dev"
+}
+
+# The swap area in use now, in whole GiB.
+swap_now() {
+  swapon --show=NAME,SIZE --bytes --noheadings | awk -v d="$(readlink -f "$SWAP_DEVICE")" \
+    '$1 == d { printf "%d\n", ($2 + 1048576) / 1073741824 }'
+}
+
+show() {
+  local name label now value is rec range bad
+  compute
+  echo "How this machine is divided:"
+  echo ""
+  plan
+  now=$(swap_now)
+  if [ -n "$now" ] && [ "$now" != "$L_swap_area_gib" ]; then
+    echo "  The swap area in use now is $now GB; it becomes $L_swap_area_gib GB at the next restart."
+  fi
+  echo ""
+  echo "The figures, from /etc/team-box/limits:"
+  for name in swap user_swap user_memory user_cores; do
+    case $name in
+      swap) label="swap area, in GB" ;;
+      user_swap) label="most swap per person, in GB" ;;
+      user_memory) label="most memory per person, in GB" ;;
+      user_cores) label="most cores per person" ;;
+    esac
+    value=L_$name is=L_${name}_is rec=L_${name}_recommended range=L_${name}_range bad=L_bad_$name
+    printf '  %-31s %-6s %s' "$label" "${!value}" "${!is}"
+    [ "${!is}" = recommended ] || printf ', recommended %s' "${!rec}"
+    printf ', allowed %s' "${!range}"
+    [ -z "${!bad:-}" ] || printf '; held there, as %s is outside the range' "$(figure_of "$name")"
+    echo ""
+  done
+}
+
+values() {
+  local var
+  compute
+  for var in ${!L_*}; do echo "${var#L_}=${!var}"; done
+  echo "swap_now_gib=$(swap_now)"
+}
+
+# Read NAME VALUE pairs into the array pairs, as key=value.
+read_pairs() {
+  local name value key
+  pairs=()
+  [ $# -gt 0 ] && [ $(($# % 2)) -eq 0 ] || usage
+  while [ $# -gt 0 ]; do
+    name=$1 value=$2
+    shift 2
+    case $name in
+      swap | user-swap | user-memory | user-cores) key=${name//-/_} ;;
+      *) die "there is no figure called $name; the figures are swap, user-swap, user-memory and user-cores" ;;
+    esac
+    [[ $value =~ ^([0-9]+(\.[0-9]{1,2})?|recommended)$ ]] || die "$name must be a number, such as 2 or 2.5, or the word recommended"
+    pairs+=("$key=$value")
+  done
+}
+
+# Write the pairs into the file.
+write_pairs() {
+  local key name value
+  cp "$LIMITS" "$LIMITS.new"
+  for key in "${pairs[@]}"; do
+    name=${key%%=*}
+    value=${key#*=}
+    if grep -q "^$name=" "$LIMITS.new"; then
+      sed -i "s/^$name=.*/$name=$value/" "$LIMITS.new"
+    else
+      echo "$name=$value" >> "$LIMITS.new"
+    fi
+  done
+  mv "$LIMITS.new" "$LIMITS"
+}
+
+set_figures() {
+  local pairs name key bad="" var disk
+  read_pairs "$@"
+  compute "${pairs[@]}"
+  for key in "${pairs[@]}"; do
+    name=${key%%=*}
+    var=L_bad_$name
+    [ -z "${!var:-}" ] || bad+="${name//_/-} must be ${!var}; "
+  done
+  [ -z "$bad" ] || die "${bad%; }"
+  disk=$(($(blockdev --getsize64 "$SWAP_DEVICE") / 1073741824))
+  [ "${L_swap%.*}" -le "$disk" ] ||
+    die "the swap disk holds $disk GB; a larger swap area needs a larger disk, which a move with scripts/resize makes"
+  write_pairs
+  apply
+  show
+}
+
+need_root
+[ -f "$LIMITS" ] || die "$LIMITS is missing"
+case ${1:-} in
+  show) show ;;
+  values) values ;;
+  set) shift; set_figures "$@" ;;
+  store) shift; read_pairs "$@"; write_pairs ;;
+  apply) apply ;;
+  boot) make_swap; apply ;;
+  *) usage ;;
+esac

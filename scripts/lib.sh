@@ -200,6 +200,15 @@ stack_status() {
   fi
 }
 
+# Whether the machine stack is in a working state: built, or moved to
+# another size since.
+machine_ready() {
+  case $(stack_status "$MACHINE_STACK") in
+    CREATE_COMPLETE | UPDATE_COMPLETE) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 stack_output() {
   aws_ cloudformation describe-stacks --stack-name "$1" --query "Stacks[0].Outputs[?OutputKey == '$2'].OutputValue | [0]"
 }
@@ -242,6 +251,30 @@ json_parameters() {
     shift 2
   done
   printf ']\n'
+}
+
+# Update a stack with the template it already has, changing only the
+# parameters given as KEY VALUE pairs. update_stack NAME KEY VALUE...
+update_stack() {
+  local name=$1 key sep="" value given
+  shift
+  given=" $* "
+  {
+    printf '['
+    for key in $(aws_ cloudformation describe-stacks --stack-name "$name" --query 'Stacks[0].Parameters[].ParameterKey'); do
+      if [[ $given == *" $key "* ]]; then
+        value=$(echo " $* " | awk -v k="$key" '{ for (i = 1; i < NF; i++) if ($i == k) { print $(i + 1); exit } }')
+        printf '%s{"ParameterKey":"%s","ParameterValue":"%s"}' "$sep" "$key" "$value"
+      else
+        printf '%s{"ParameterKey":"%s","UsePreviousValue":true}' "$sep" "$key"
+      fi
+      sep=,
+    done
+    printf ']\n'
+  } > "$WORK/update.json"
+  aws_ cloudformation update-stack --stack-name "$name" --use-previous-template \
+    --parameters "file://$WORK/update.json" --capabilities CAPABILITY_IAM > /dev/null
+  wait_stack "$name" UPDATE_COMPLETE 3600
 }
 
 delete_stack() {
@@ -302,7 +335,7 @@ connect_line() {
 # Stop unless the machine exists and an admin can get in.
 need_box() {
   local as=${OPT_as:-$SET_admin_user}
-  [ "$(stack_status "$MACHINE_STACK")" = CREATE_COMPLETE ] ||
+  machine_ready ||
     die "The machine of '$DEPLOYMENT' is not running." "If it was destroyed or lost, bring it back with procedures/restore-box.md."
   box_ssh "$as" true 2> "$WORK/ssh-error" ||
     die "I could not connect to the box at $ADDRESS as '$as'. SSH said: $(tail -n 1 "$WORK/ssh-error")" \
@@ -341,6 +374,8 @@ build_machine() {
     json_parameters \
       Deployment "$DEPLOYMENT" Mode "$mode" Image "$image" \
       InstanceType "$SET_instance_type" VolumeSize "$SET_volume_size" \
+      SwapDisk "$SET_swap_disk" Swap "$SET_swap" UserSwap "$SET_user_swap" \
+      UserMemory "$SET_user_memory" UserCores "$SET_user_cores" \
       Interface "$(stack_output "$BASE_STACK" Interface)" Zone "$(stack_output "$BASE_STACK" Zone)" \
       BoxProfile "$(stack_output "$BASE_STACK" BoxProfile)" Bucket "$BUCKET" \
       BackupPassword "$password" PayloadUrl "$url" \
@@ -349,7 +384,7 @@ build_machine() {
       > "$WORK/machine.json"
   )
 
-  say "Building the machine. This usually takes about five minutes..."
+  say "Building the machine. This usually takes about eight minutes, a restart included..."
   aws_ cloudformation create-stack --stack-name "$MACHINE_STACK" \
     --template-body "file://$ROOT/templates/machine.yaml" --parameters "file://$WORK/machine.json" \
     --on-failure DO_NOTHING --tags "Key=$TAG_KEY,Value=$DEPLOYMENT" > /dev/null
@@ -437,18 +472,105 @@ still_exists() {
   esac
 }
 
+# ------------------------------------------------------------------ machines
+
+DEFAULT_INSTANCE_TYPE=m7g.large
+
+# What a machine type is, into M_arch, M_hypervisor, M_memory (MiB) and
+# M_cores. Fails when the region does not offer it.
+machine_info() {
+  local info
+  info=$(aws_ ec2 describe-instance-types --instance-types "$1" \
+    --query 'InstanceTypes[0].[ProcessorInfo.SupportedArchitectures[0], Hypervisor, MemoryInfo.SizeInMiB, VCpuInfo.DefaultVCpus]' 2> /dev/null) ||
+    return 1
+  read -r M_arch M_hypervisor M_memory M_cores <<< "$info"
+}
+
+# Work out the figures for a machine with box/limits.awk, the same program
+# the box runs, into F_<name>. figures MEMORY-MIB CORES SWAP USER-SWAP
+# USER-MEMORY USER-CORES [SWAP-DISK]; each figure a number or "recommended".
+figures() {
+  local key value
+  while IFS='=' read -r key value; do
+    printf -v "F_$key" '%s' "$value"
+  done < <(awk -f "$ROOT/box/limits.awk" -v kind=nominal -v memory="$1" -v cores="$2" \
+    -v swap="$3" -v user_swap="$4" -v user_memory="$5" -v user_cores="$6" -v swap_disk="${7:-}")
+}
+
+# The plan as the admin reads it: how the machine divides. The same
+# arguments, then the instance type.
+plan() {
+  awk -f "$ROOT/box/limits.awk" -v kind=nominal -v out=plan -v memory="$1" -v cores="$2" \
+    -v swap="$3" -v user_swap="$4" -v user_memory="$5" -v user_cores="$6" -v swap_disk="${7:-}" -v type="${8:-}"
+}
+
+# Stop when a figure the admin gave is not a number or is out of its range,
+# naming the range. Run after figures.
+check_figures() {
+  local name option bad problems=""
+  [ "$F_too_small" = no ] ||
+    die "'$1' is too small: what the system keeps, 2 GB, leaves less than 1 GB for people." "Choose a machine with at least 4 GB of memory."
+  for name in swap user_swap user_memory user_cores; do
+    bad=F_bad_$name
+    option=--${name//_/-}
+    [ -z "${!bad:-}" ] || problems="$problems $option must be ${!bad} on this machine."
+  done
+  [ -z "$problems" ] || die "${problems# }" "Choose a figure inside the range, or leave the option out to take the recommendation."
+}
+
+# Read a figure option: a number, or "recommended" when left out.
+figure_option() {
+  local value=${1:-recommended}
+  [[ $value =~ ^([0-9]+(\.[0-9]{1,2})?|recommended)$ ]] ||
+    die "'$value' is not a figure." "Give a number, such as 2 or 2.5, or leave the option out to take the recommendation."
+  echo "$value"
+}
+
+# The figures the admin can choose, with their ranges and recommendations,
+# for the agent to ask about.
+show_figures() {
+  local name label value is rec range
+  for name in swap user_swap user_memory user_cores; do
+    case $name in
+      swap) label="How much swap, in GB (--swap)" ;;
+      user_swap) label="The most swap one person can have, in GB (--user-swap)" ;;
+      user_memory) label="The most memory one person can have, in GB (--user-memory)" ;;
+      user_cores) label="The most cores one person can have (--user-cores)" ;;
+    esac
+    value=F_$name is=F_${name}_is rec=F_${name}_recommended range=F_${name}_range
+    if [ "${!is}" = set ]; then
+      say "  $label: ${!value}, as set. Recommended ${!rec}; allowed ${!range}."
+    else
+      say "  $label: ${!value}, the recommendation. Allowed ${!range}."
+    fi
+  done
+}
+
 # ----------------------------------------------------------------------- cost
 
 # A rough monthly price for a machine type, in US dollars, or nothing when
-# the type is not in this short list. Prices differ a little by region.
+# the type is not in this short list. Prices are on-demand in us-east-1 and
+# differ a little by region. procedures/setup.md lists the same types.
 machine_price() {
   case $1 in
-    t3.micro) echo 8 ;; t3.small) echo 15 ;; t3.medium) echo 30 ;; t3.large) echo 61 ;;
+    t3.medium) echo 30 ;; t3.large) echo 61 ;;
     t3.xlarge) echo 122 ;; t3.2xlarge) echo 243 ;;
-    t3a.micro) echo 7 ;; t3a.small) echo 14 ;; t3a.medium) echo 27 ;; t3a.large) echo 55 ;;
-    t3a.xlarge) echo 110 ;; t3a.2xlarge) echo 220 ;;
-    t4g.micro) echo 6 ;; t4g.small) echo 12 ;; t4g.medium) echo 25 ;; t4g.large) echo 49 ;;
+    t4g.medium) echo 25 ;; t4g.large) echo 49 ;;
     t4g.xlarge) echo 98 ;; t4g.2xlarge) echo 196 ;;
-    m7i.large) echo 74 ;; m7i.xlarge) echo 147 ;; m7g.large) echo 60 ;; m7g.xlarge) echo 119 ;;
+    # General: 4 GB of memory for each core.
+    m7g.medium) echo 30 ;; m7g.large) echo 60 ;; m7g.xlarge) echo 119 ;; m7g.2xlarge) echo 238 ;;
+    m7g.4xlarge) echo 477 ;; m7g.8xlarge) echo 953 ;; m7g.12xlarge) echo 1430 ;; m7g.16xlarge) echo 1906 ;;
+    m7i.large) echo 74 ;; m7i.xlarge) echo 147 ;; m7i.2xlarge) echo 294 ;; m7i.4xlarge) echo 589 ;;
+    m7i.8xlarge) echo 1177 ;; m7i.16xlarge) echo 2355 ;;
+    # Memory-heavy: 8 GB for each core.
+    r7g.medium) echo 39 ;; r7g.large) echo 78 ;; r7g.xlarge) echo 156 ;; r7g.2xlarge) echo 313 ;;
+    r7g.4xlarge) echo 625 ;; r7g.8xlarge) echo 1251 ;; r7g.12xlarge) echo 1876 ;; r7g.16xlarge) echo 2502 ;;
+    r7i.large) echo 97 ;; r7i.xlarge) echo 193 ;; r7i.2xlarge) echo 386 ;; r7i.4xlarge) echo 773 ;;
+    r7i.8xlarge) echo 1545 ;;
+    # CPU-heavy: 2 GB for each core.
+    c7g.large) echo 53 ;; c7g.xlarge) echo 106 ;; c7g.2xlarge) echo 212 ;; c7g.4xlarge) echo 423 ;;
+    c7g.8xlarge) echo 847 ;; c7g.16xlarge) echo 1694 ;;
+    c7i.large) echo 65 ;; c7i.xlarge) echo 130 ;; c7i.2xlarge) echo 261 ;; c7i.4xlarge) echo 521 ;;
+    c7i.8xlarge) echo 1042 ;;
   esac
 }

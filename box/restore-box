@@ -53,6 +53,12 @@ done < "$sys/group"
 install -m 600 "$sys"/ssh/ssh_host_*_key /etc/ssh/
 install -m 644 "$sys"/ssh/ssh_host_*_key.pub /etc/ssh/
 install -m 644 "$sys/quotas" "$STATE/quotas"
+# The figures in force at the backup, the swap area's among them. Nothing is
+# in the swap yet, so it is made again at once.
+if [ -f "$sys/limits" ]; then
+  install -m 644 "$sys/limits" "$STATE/limits"
+  team-box-limits boot
+fi
 
 for name in "${people[@]}"; do
   echo "restoring $name"
@@ -69,6 +75,7 @@ for name in "${people[@]}"; do
     chmod 700 "$HOMES/$name"
   fi
   make_snapshot_dir "$name"
+  linger "$name"
 done
 
 apply_quotas

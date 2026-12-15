@@ -1,0 +1,13 @@
+[Unit]
+Description=team-box: finish building the box after its one reboot
+After=network-online.target team-box-limits.service nftables.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A restore downloads every home, which can take hours.
+TimeoutStartSec=infinity
+ExecStart=/bin/bash /opt/team-box/firstboot
+
+[Install]
+WantedBy=multi-user.target

@@ -33,7 +33,7 @@ fi
 
 case $(stack_status "$MACHINE_STACK") in
   NONE) ;;
-  CREATE_COMPLETE)
+  CREATE_COMPLETE | UPDATE_COMPLETE)
     die "The machine of '$DEPLOYMENT' exists. Restoring the box is for when it is gone." \
       "To see how it is doing, follow procedures/status.md. To rebuild it anyway, first destroy the machine with procedures/teardown.md."
     ;;

@@ -7,12 +7,17 @@
 
 usage() {
   cat <<TXT
-usage: scripts/status [--profile NAME] [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE]
+usage: scripts/status [--profile NAME] [--region NAME] [--deployment NAME] [--as NAME] [--ssh-key FILE] [--days N]
+
+  --days N   how many days of memory, swap and core figures to show, 1 to 30; default 7
 TXT
   exit 2
 }
 
-parse "profile region deployment as ssh-key" "" "$@"
+parse "profile region deployment as ssh-key days" "" "$@"
+days=${OPT_days:-7}
+[[ $days =~ ^[0-9]+$ ]] && [ "$days" -ge 1 ] && [ "$days" -le 30 ] ||
+  die "'$days' is not a number of days the record holds." "Give --days a number from 1 to 30."
 begin
 load_settings
 
@@ -26,8 +31,9 @@ elif [ -n "$SET_domain" ]; then
 fi
 say "Set up with: version $SET_version of this repo"
 case $machine in
-  CREATE_COMPLETE)
+  CREATE_COMPLETE | UPDATE_COMPLETE)
     say "Machine:     running, built with version $(stack_parameter "$MACHINE_STACK" RepoVersion)"
+    say "Size:        $(stack_parameter "$MACHINE_STACK" InstanceType)"
     ;;
   NONE)
     say "Machine:     none. The backups, password, settings and address are kept."
@@ -46,7 +52,7 @@ say ""
 
 need_box
 code=0
-box_sudo team-box-status || code=$?
+box_sudo team-box-status --days "$days" || code=$?
 say ""
 case $code in
   0) say "Every home has a recent snapshot and backup." ;;
