@@ -6,7 +6,7 @@ Its one function is that. Other AWS setups do not belong in it, and neither does
 
 ## Where to find the details
 
-Helping an admin: read [docs/working.md](docs/working.md) first, then follow the procedure for what they want, from start to finish.
+Helping an admin: read [docs/working.md](docs/working.md) first, then the procedure for what they want. A procedure holds the questions to raise and an order that works. The scripts are the easy path, not the only one: the decisions are yours and the admin's.
 
 | The admin wants | Procedure |
 | --- | --- |

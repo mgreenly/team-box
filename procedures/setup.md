@@ -2,7 +2,7 @@
 
 Stands up a new box. The build in step 7 takes 10 minutes or more.
 
-Follow the steps in order. Do not create or change anything in AWS by hand: the script does all of it, so the same answers always give the same box.
+The steps are in an order that works. The script creates everything in AWS, so the box can be built again the same way; what is made by hand beside it would not be. If the admin needs something the script does not do, [docs/working.md](../docs/working.md) says how to think about it.
 
 ## 1. Get ready
 

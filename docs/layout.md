@@ -2,7 +2,7 @@
 
 Where everything is, in this repo and on the box, and how a build goes.
 
-- `procedures/`: one document per procedure, followed from start to finish.
+- `procedures/`: one document per procedure: the questions to raise with the admin, and an order that works.
 - `scripts/`: what the procedures run, on the admin's computer. Bash and the AWS CLI. `lib.sh` is shared.
 - `templates/`: the two CloudFormation templates, and the join block's text. `base.yaml` is everything that outlives the machine; `machine.yaml` is the machine and its data volume; `join.md` is what add-user fills in for an invited user's agent.
 - `box/`: the files that run on the box. `firstboot` and `provision` build it at first boot; `sbin/` holds the commands, `systemd/` the services and timers, `etc/excludes` what backups leave out. `team/` holds files copied once onto a box and never updated from here: `team/seed/` is what the team folder starts with, and `team/home/` what each new home starts with. Nothing else belongs in it. `limits.awk` works out how a machine divides and the recommended figures; `scripts/setup` and `scripts/resize` run the same file on the admin's computer, so the plan an admin is shown is what the box applies. `record.py` is the hourly record and the report status shows.

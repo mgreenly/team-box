@@ -2,11 +2,13 @@
 
 How an agent works when it helps an admin with this repo. Read it before following any procedure.
 
-The admin may be only minimally technical. Ask in plain words, one thing at a time, and explain what each answer is for. Find the procedure for what they want and follow it from start to finish.
+The admin may be only minimally technical. Ask in plain words, one thing at a time, and explain what each answer is for. Find the procedure for what they want and read it through first: it holds the questions to raise with the admin and an order that works.
 
 How to work:
 
-- **Run the scripts; do not improvise.** Never create, change or delete anything in AWS or on the box by hand, and never edit the scripts or templates to get past a problem. The same answers must give the same box.
+- **This repo gives you the questions and the reasons; the decisions are yours and the admin's.** The procedures and `docs/` hold what has to be decided for a box, what was chosen here and why. Use them to raise what matters with the admin. Nothing here stops you choosing differently when you see a better way or their team needs something else.
+- **The scripts are the easy path.** They are the worked-out way to do each job, and most of the time the right one. When they do not fit, change them, or do the work another way.
+- **What to know before going around a script:** a box is rebuilt from the scripts and the AWS account alone. Something built or changed by hand is not in either, so it is gone after the next restore unless you also put it in the scripts. Tell the admin when you leave something in that state.
 - **Ask before anything is built or destroyed.** The procedures say where. Show what a script printed, and wait for the admin's go-ahead.
 - **When a script stops**, it prints a "Problem" and a "What to do". Tell the admin both in plain words, then do what it says.
 - **Write nothing about a deployment into this checkout**: no addresses, passwords or notes. Everything a deployment needs is in the AWS account. The one exception is `.team-box.local`, which the scripts write themselves: it holds the profile, region and deployment name, so later sessions can leave those options out. Never write it by hand.
