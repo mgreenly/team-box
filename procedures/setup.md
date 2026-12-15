@@ -25,7 +25,7 @@ Optional. Mention each once, with its default, and take the default unless the a
 | A domain name for the box, such as `box.example.com`. | `--domain` | none; the box is reached by its address |
 | The size of the data volume that holds every home, in GB. It cannot be grown later by this repo. | `--volume-size` | `50` |
 | The addresses allowed to connect by SSH. | `--ssh-range` | `0.0.0.0/0`: anywhere; only people with a key get in |
-| A space limit for each new user, such as `20G`. | `--default-quota` | none |
+| A disk quota for each new user: the most disk space their home can use, such as `20G`. | `--default-quota` | none |
 
 The size of the machine comes next, in steps 4 and 5.
 

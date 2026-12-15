@@ -24,7 +24,7 @@ Optional:
   --user-cores N        the most cores one person can have, such as 1 or 0.5; default by the machine's size
   --volume-size GB      the size of the data volume in GB, default 50
   --ssh-range RANGE     the addresses allowed to connect by SSH, default 0.0.0.0/0 (anywhere)
-  --default-quota SIZE  a space limit for each new user, such as 20G; default none
+  --default-quota SIZE  a disk quota for each new user, such as 20G; default none
   --ssh-key FILE        the private key to connect with, when it is not SSH's default
   --keep-failed         leave a failed build in place, to look at what went wrong
 
@@ -129,6 +129,11 @@ say "  - a fixed public address"
 say "  - its own small network, open to SSH only, from $ssh_range"
 say "  - a private S3 bucket for backups, and a generated backup password"
 say "  - the first admin '$admin_user'"
+if [ "$default_quota" = none ]; then
+  say "  - no disk quota: each user's home may use as much of the data volume as is free"
+else
+  say "  - a disk quota of $default_quota for each user, the first admin included"
+fi
 if [ -n "$zone_id" ]; then
   say "  - the DNS record $domain, in the zone $zone_name that this account holds"
 elif [ -n "$domain" ]; then

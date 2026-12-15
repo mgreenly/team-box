@@ -18,7 +18,7 @@ While the invite waits, the password gets the user nothing but that one step: no
 
 - **The new user's username**: lowercase letters, digits and dashes, starting with a letter.
 - **Whether they are an admin.** An admin can do anything on the box, including reading everyone's files. Default: no.
-- **A space limit**, such as `20G`. If the admin names none, leave `--quota` out: the user gets the limit chosen at setup, which is no limit unless one was given then. `--quota none` gives no limit even when setup chose one.
+- **A disk quota**: the most disk space their home can use, such as `20G`. If the admin names none, leave `--quota` out: the user gets the quota chosen at setup, which is no limit unless one was given then. `--quota none` gives no limit even when setup chose one.
 
 **Inviting an admin.** If they are to be an admin, tell the admin plainly: whoever intercepts both messages becomes an admin, and can read everything on the box. The script stops until `--admin-invite` says the admin accepted this. The safer way is to ask the new admin for their SSH public key, the one line in their `.pub` file, and pass it with `--key FILE.pub`; no password or invite is involved then.
 
@@ -28,7 +28,7 @@ While the invite waits, the password gets the user nothing but that one step: no
 scripts/add-user --profile NAME --user alex
 ```
 
-Add `--admin --admin-invite` for an admin, and `--quota 20G` for a limit. With `--key FILE.pub` the user is added with that key instead and can connect at once; it prints the `ssh` line to give them.
+Add `--admin --admin-invite` for an admin, and `--quota 20G` for a disk quota. With `--key FILE.pub` the user is added with that key instead and can connect at once; it prints the `ssh` line to give them.
 
 ## 3. Report
 

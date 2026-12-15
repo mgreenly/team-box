@@ -12,7 +12,7 @@ usage: scripts/add-user [--profile NAME] --user NAME [options]
   --user NAME        the username: a new user, or one to invite again
   --admin            give a new user admin rights on the box
   --admin-invite     with --admin: the admin agreed to invite an admin by password
-  --quota SIZE       a new user's space limit, such as 20G, or none; default is the deployment's
+  --quota SIZE       a new user's disk quota, such as 20G, or none; default is the deployment's
   --replace-keys     invite again a user who already has a key; that key stops working at once
   --key KEY          a new user's SSH public key, to add them without an invite:
                      the key text, or the path of a .pub file
