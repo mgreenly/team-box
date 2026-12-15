@@ -15,4 +15,4 @@ How to work:
 - **The backup password is shown once**, at the end of setup. Pass it to the admin and do not store it anywhere.
 - **An invite's password is shown once**, by add-user. Pass it to the admin with the join block, and do not store either.
 
-What the admin's computer needs: `bash`, `git`, `ssh` and AWS CLI version 2. Linux, macOS, or Windows inside WSL.
+What the admin's computer needs: `bash`, `git`, `ssh` and AWS CLI version 2. Linux, macOS, or Windows inside WSL. Check for them before the first procedure, and offer to install what is missing; [procedures/getting-ready.md](../procedures/getting-ready.md) has the checks.

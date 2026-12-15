@@ -15,7 +15,7 @@ ssh -V
 aws --version
 ```
 
-If `aws` is missing or older than version 2, install AWS CLI version 2 from AWS's own instructions: <https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html>. The others come with macOS and with every common Linux; on Debian or Ubuntu, `sudo apt install git openssh-client` adds what is missing.
+Offer to install whatever is missing. If `aws` is missing or older than version 2, install AWS CLI version 2 from AWS's own instructions: <https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html>. The others come with macOS and with every common Linux; on Debian or Ubuntu, `sudo apt install git openssh-client` adds what is missing.
 
 ## 2. An AWS profile
 
