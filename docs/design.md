@@ -2,7 +2,7 @@
 
 What gets built, how the machine is shared between its users, and how each home is protected.
 
-One Debian 13 machine in its own small network, reached by SSH only, with a fixed address. Every user's home is its own btrfs subvolume on a separate encrypted data volume.
+One Debian 13 machine in its own small network, reached by SSH only, with a fixed address. Every user's home is its own btrfs subvolume on a separate encrypted data volume, and so is `/srv/team`, the one folder every user shares. The box installs the programs people and their agents connect with, and keeps them up to date. [team.md](team.md) has both.
 
 The machine is shared. Some of its memory is reserved for the system, and the system has priority on the cores and disk, so no user can take what the box itself needs. Everything else is one pool that all users share, admins included, with a ceiling on what any one of them can take: the most memory, swap and cores one person can have. A ceiling reserves nothing; it is there so one person's runaway program costs that person and nobody else. Swap is on a disk of its own, with a compressed cache in memory in front of it, so the memory of idle programs makes room for people who are working.
 
@@ -10,10 +10,10 @@ Sharing is offered because it is almost always cheaper to make one shared machin
 
 The risk, as the admin is told it: a person who reaches their memory ceiling has their largest program ended, and nobody else's is. While that program fills its swap, other people's memory-heavy work can be slower; signing in is not. If too many people are busy at once, the box first gets slower, as idle programs move to swap and back, and if it goes on, memory runs out and the box ends the largest running program, whoever it belongs to. The answer to both is a bigger machine, and moving to one keeps everything.
 
-Each home is protected twice:
+Each home, and the team folder, is protected twice:
 
-- **Local snapshots**, hourly, kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. A user reads their own without root, to get back a file or folder.
-- **Backups to S3**, hourly, with restic, kept hourly for 24 hours, daily for 14 days, weekly for 8 weeks and monthly for 12 months. The admin restores a whole home to a point in time from these. They also hold the users, groups, password hashes and SSH host keys, so a lost machine can be rebuilt exactly.
+- **Local snapshots**, hourly, kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. A user reads their own without root, to get back a file or folder, and any user reads the team folder's.
+- **Backups to S3**, hourly, with restic, kept hourly for 24 hours, daily for 14 days, weekly for 8 weeks and monthly for 12 months. The admin restores a whole home to a point in time from these, and a rebuilt box gets the team folder back from them. They also hold the users, groups, password hashes and SSH host keys, so a lost machine can be rebuilt exactly.
 
 Every snapshot and backup from the last day is kept too, so one started by hand is not dropped by the next hourly run.
 

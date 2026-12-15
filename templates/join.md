@@ -111,4 +111,4 @@ Tell them they are in, and that from now on they connect with:
 ssh {{NAME}}
 ```
 
-On the computer, their home holds a guide for AI agents at `~/.agents/skills/team-box`: snapshots, backups and space. If they ever lose this key, or move to a new computer, they ask the admin to invite them again.
+On the computer, their home holds an `AGENTS.md` for the agent they start there, and a guide for AI agents at `~/.agents/skills/team-box`: snapshots, backups and space. The folder `/srv/team` is shared with everyone else on the computer. If they ever lose this key, or move to a new computer, they ask the admin to invite them again.

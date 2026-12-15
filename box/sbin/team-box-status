@@ -1,6 +1,6 @@
 #!/bin/bash
-# Show each user's latest local snapshot and latest backup, and flag any that
-# are overdue, then memory, swap and cores: the system's reserve, the pool, and
+# Show the latest local snapshot and latest backup of each user and of the
+# team folder, and flag any that are overdue, then memory, swap and cores: the system's reserve, the pool, and
 # each person's use, peaks, programs ended and time held back over the last
 # days (7 unless --days says otherwise). Runs are hourly, so anything older
 # than two hours is overdue. Exits 3 when something is overdue.
@@ -48,6 +48,17 @@ for name in $(box_users); do
   printf '%-20s %-22s %-22s %s\n' "$name" "$(show "$taken")" "$(show "$backed")" "$state"
 done
 
+snapshot=$(latest_snapshot "$TEAM_NAME" || true)
+taken=""
+[ -n "$snapshot" ] && taken=$(snapshot_time "$snapshot")
+backed=$(backup_time "$TEAM_NAME")
+state=ok
+late "$taken" && state="SNAPSHOT OVERDUE"
+late "$backed" && state="BACKUP OVERDUE"
+late "$taken" && late "$backed" && state="SNAPSHOT AND BACKUP OVERDUE"
+[ "$state" = ok ] || bad=1
+printf '%-20s %-22s %-22s %s\n' "(team folder)" "$(show "$taken")" "$(show "$backed")" "$state"
+
 backed=$(backup_time system)
 state=ok
 late "$backed" && { state="BACKUP OVERDUE"; bad=1; }
@@ -75,6 +86,12 @@ fi
 if systemctl is-failed --quiet team-box-backup.service; then
   echo "the last snapshot and backup run failed; see: journalctl -u team-box-backup.service"
   bad=1
+fi
+
+# Said, and not counted as overdue: it is no risk to anyone's files, and the
+# next daily run tries again.
+if systemctl is-failed --quiet team-box-programs.service; then
+  echo "the last run that installs and updates the programs failed; see: journalctl -u team-box-programs.service"
 fi
 
 echo ""

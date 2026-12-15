@@ -12,13 +12,17 @@ What this repo does not do, including what was tried and dropped.
 - A cap on `/dev/shm`. Each user's memory ceiling already limits it.
 - Alerts when a program is ended. `scripts/status` has to be asked.
 - A procedure that changes the data volume's speed. If one is added, it must give the box the new IOPS and throughput, which the disk model is written from.
-- Shared folders.
+- More than one shared folder, a team some users are not on, and a quota on the team folder.
+- Putting the team folder back to an earlier time on a running box. Files are copied back from its snapshots; only a restore of the whole box restores it from S3.
+- Updating the team folder or a home from this repo after it was started. Both are written once.
+- Removing a program, pinning one to a version, and adding one without changing this repo.
+- The team's programs on the `PATH` of a command run over SSH without a login shell.
 - Restoring by reattaching a surviving data volume, and EBS snapshots.
 - Rolling a whole home back from a local snapshot.
 - Keeping caches out of local snapshots.
 - A bucket in a second account, or replication.
 - Alerts when a backup fails. `scripts/status` has to be asked.
-- Hardening beyond SSH by key, the invite rules and the security group. No second factor, and no blocking of addresses after failed sign-ins.
+- Hardening beyond SSH by key, the invite rules, the security group, and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses after failed sign-ins.
 - Sending invites by email or any other channel; the admin relays them.
 - Changing a user's admin rights.
 - Any provider but AWS.

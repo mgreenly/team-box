@@ -1,0 +1,142 @@
+#!/bin/bash
+# Install the programs that do not come from Debian, or bring them up to
+# date: Claude Code, Node, Rex and Codex. Run once when the box is built and
+# then daily by a timer. Each program is handled on its own, so one vendor's
+# outage never holds back another; the run fails when any of them did.
+#
+# The first three come from their vendors' apt repositories, each checked
+# against a signing key whose fingerprint is written here. Codex has no
+# repository: its newest release archive is checked against the digest the
+# release publishes.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+export DEBIAN_FRONTEND=noninteractive
+
+# The fingerprints of the vendors' signing keys. They are public.
+CLAUDE_PRINT=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+NODE_PRINT=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
+NODE_LINE=26
+REX_PRINT=E28636AC71905C6DDE40C1EDFAA6B80F641307A7
+CODEX_RELEASE=https://github.com/openai/codex/releases/latest/download
+CODEX_DIR=/opt/codex
+
+failed=0
+problem() {
+  echo "team-box: $*" >&2
+  failed=1
+}
+
+fetch() {
+  curl -fsSL --retry 2 --max-time "$1" -o "$2" "$3"
+}
+
+# Fetch a signing key and keep it only when it is the one expected: exactly
+# one primary key, with the fingerprint written above. A vendor adding a
+# subkey changes the file and not the fingerprint, so the key is fetched
+# again at every run.
+signing_key() {
+  local url=$1 want=$2 file=$3 new got
+  new=$(mktemp)
+  if fetch 60 "$new" "$url"; then
+    got=$(gpg --batch --show-keys --with-colons "$new" 2>/dev/null |
+      awk -F: '$1 == "pub" { primary = 1; next } $1 == "fpr" && primary { print $10; primary = 0 }')
+    if [ "$got" = "$want" ]; then
+      install -m 644 "$new" "$file"
+      rm -f "$new"
+      return 0
+    fi
+    echo "team-box: the key at $url is not the expected one" >&2
+  fi
+  rm -f "$new"
+  return 1
+}
+
+# A repository's own lists are read again, then the package is installed or
+# upgraded.
+from_repository() {
+  local list=$1
+  shift
+  apt-get -q -y update -o "Dir::Etc::sourcelist=$list" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 &&
+    apt-get -q -y install "$@"
+}
+
+claude_code() {
+  local key=/etc/apt/keyrings/claude-code.asc list=/etc/apt/sources.list.d/claude-code.list
+  signing_key https://downloads.claude.ai/keys/claude-code.asc "$CLAUDE_PRINT" "$key" || return 1
+  echo "deb [signed-by=$key] https://downloads.claude.ai/claude-code/apt/latest latest main" > "$list"
+  from_repository "$list" claude-code
+}
+
+# Debian has a Node of its own, an older line. The pin keeps this one.
+node() {
+  local key=/etc/apt/keyrings/nodesource.asc list=/etc/apt/sources.list.d/nodesource.list
+  signing_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "$NODE_PRINT" "$key" || return 1
+  echo "deb [signed-by=$key] https://deb.nodesource.com/node_$NODE_LINE.x nodistro main" > "$list"
+  printf '%s\n' 'Package: nodejs' 'Pin: origin deb.nodesource.com' 'Pin-Priority: 600' > /etc/apt/preferences.d/nodejs
+  from_repository "$list" nodejs
+}
+
+# Rex's package brings system services: one server shared by every user,
+# and a sign-in of its own outside SSH. Neither is wanted. Each person runs a
+# server of their own, so the units are masked before the package can start
+# them. Debian has an unrelated package with the same name and a higher
+# version; the two pin records keep apt on this one, in this order.
+rex() {
+  local key=/usr/share/keyrings/rex-archive-keyring.gpg list=/etc/apt/sources.list.d/rex.list
+  systemctl mask --quiet rex.service rex.socket rex-login-server.service rex-login-server.socket || return 1
+  # Once installed, a package of Rex's own keeps the key current.
+  if ! dpkg -s rex-archive-keyring >/dev/null 2>&1; then
+    signing_key https://pkgs.superlogical.com/rex/keys/rex-archive-keyring.gpg "$REX_PRINT" "$key" || return 1
+  fi
+  echo "deb [signed-by=$key] https://pkgs.superlogical.com/rex/apt stable main" > "$list"
+  printf '%s\n' 'Package: rex' 'Pin: origin pkgs.superlogical.com' 'Pin-Priority: 1001' '' \
+    'Package: rex' 'Pin: release *' 'Pin-Priority: -1' > /etc/apt/preferences.d/rex
+  from_repository "$list" --allow-downgrades rex
+}
+
+# The archive is kept whole, since Codex finds its helpers beside the name it
+# was started by, and each of its programs is linked onto the PATH.
+codex() (
+  local arch asset work want have name
+  case $(uname -m) in
+    aarch64) arch=aarch64 ;;
+    x86_64) arch=x86_64 ;;
+    *) echo "team-box: Codex has no package for this kind of machine" >&2; return 1 ;;
+  esac
+  asset=codex-package-$arch-unknown-linux-musl.tar.gz
+  work=$(mktemp -d /opt/.codex.XXXXXX)
+  trap 'rm -rf "$work"' EXIT
+  fetch 60 "$work/sums" "$CODEX_RELEASE/codex-package_SHA256SUMS" || return 1
+  want=$(awk -v a="$asset" '$2 == a { print $1 }' "$work/sums")
+  [[ $want =~ ^[0-9a-f]{64}$ ]] || { echo "team-box: the Codex release lists no digest for $asset" >&2; return 1; }
+  have=$(cat "$VAR/codex.digest" 2>/dev/null || true)
+  if [ "$have" != "$want" ] || [ ! -x "$CODEX_DIR/bin/codex" ]; then
+    fetch 900 "$work/archive" "$CODEX_RELEASE/$asset" || return 1
+    echo "$want  $work/archive" | sha256sum --check --quiet || return 1
+    mkdir "$work/new"
+    tar -xzf "$work/archive" -C "$work/new" --no-same-owner --no-same-permissions || return 1
+    [ -f "$work/new/bin/codex" ] || { echo "team-box: the Codex archive holds no bin/codex" >&2; return 1; }
+    chown -R root:root "$work/new"
+    chmod -R u+rwX,go+rX,go-w "$work/new"
+    chmod 755 "$work/new"
+    [ ! -e "$CODEX_DIR" ] || mv "$CODEX_DIR" "$work/old"
+    mv "$work/new" "$CODEX_DIR"
+    echo "$want" > "$VAR/codex.digest"
+  fi
+  for name in "$CODEX_DIR"/bin/*; do
+    ln -sfn "$name" "/usr/local/bin/$(basename "$name")"
+  done
+)
+
+install -d -m 755 /etc/apt/keyrings
+# Debian's own lists, so a package these need can be fetched.
+apt-get -q -y update || problem "the package lists could not be read again"
+
+claude_code || problem "Claude Code could not be installed or brought up to date"
+node || problem "Node could not be installed or brought up to date"
+rex || problem "Rex could not be installed or brought up to date"
+codex || problem "Codex could not be installed or brought up to date"
+
+[ "$failed" -eq 0 ] || die "the run finished with problems; see above. The next daily run tries again"

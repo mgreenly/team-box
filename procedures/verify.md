@@ -39,7 +39,9 @@ Add `--region NAME` if the profile names none, `--deployment NAME` if the box is
 
 Along the way it checks the safeguards: a user who is not root cannot reach the instance's credentials, the backup password, the box's own files, or anyone else's home or snapshots; folders that are left out of backups are absent from S3 and present in snapshots, and `.git` is in both; a delete made with the box's own credentials leaves the earlier version in the bucket; the box runs the generic kernel with its compressed swap cache, and swap; a user has their maximums and lingers; `/tmp` and `/var/tmp` are on the data volume; a user can write nowhere on the root disk; and neither `systemd-oomd` nor cron is installed.
 
-Every check is made with test users: `tbverify`, `tbinvite`, and `tbload1` and on. It ends by removing them, with their homes, snapshots and backups. The invited user's password is typed by a helper program, so nobody has to.
+It also checks the team folder and the programs: the test user is on the team and has their starting files; a file they make in `/srv/team` can be changed by another member, is in the folder's snapshot and in its backup, and is back after the rebuild; a shared repository can be made and pushed to; and Claude Code, Node, Rex, Codex, the browser, the compilers and git are installed, before and after the rebuild.
+
+Every check is made with test users: `tbverify`, `tbinvite`, and `tbload1` and on. It ends by removing them, with their homes, snapshots and backups. The one file it made in the team folder, `data/team-box-verify.txt`, is deleted; copies stay in that folder's snapshots and backups until they age out. The invited user's password is typed by a helper program, so nobody has to.
 
 After a rebuild, run `scripts/status` with the same options. It lists every real user with a fresh snapshot and backup, which shows the admin that everyone's account and home came back, not only the test user's.
 

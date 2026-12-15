@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run by provision in restore mode. Recreates the users exactly as the last
 # system backup recorded them, puts the SSH host keys back, and restores every
-# home from its latest backup.
+# home and the team folder from their latest backups.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
@@ -19,6 +19,13 @@ sys=$work$VAR/system
 is_person() {
   [ "$1" -ge 1000 ] && [ "$1" -lt 60000 ]
 }
+
+# The team folder's account, with the numbers it had, so the folder's files
+# still belong to it. A backup from before the box had a team folder has
+# none, and the account is made new.
+team_uid=$(awk -F: -v n="$TEAM_NAME" '$1 == n { print $3 }' "$sys/passwd")
+team_gid=$(awk -F: -v n="$TEAM_NAME" '$1 == n { print $3 }' "$sys/group")
+make_team_account "$team_uid" "$team_gid"
 
 while IFS=: read -r name _ gid _; do
   is_person "$gid" || continue
@@ -77,6 +84,26 @@ for name in "${people[@]}"; do
   make_snapshot_dir "$name"
   linger "$name"
 done
+
+# The team folder, and everyone in the team again.
+for name in "${people[@]}"; do
+  gpasswd -a "$name" "$TEAM_NAME" >/dev/null
+done
+if restic snapshots --json --host "$DEPLOYMENT" | python3 /opt/team-box/snapshots.py latest "$TEAM_NAME" >/dev/null; then
+  echo "restoring the team folder"
+  restic restore "latest:$TEAM_DIR" --host "$DEPLOYMENT" --tag "$TEAM_NAME" --target "$TEAM_DIR" >/dev/null
+  # Only if a number was taken on this machine and the account got another.
+  [ -z "$team_uid" ] || [ "$team_uid" = "$(id -u "$TEAM_NAME")" ] ||
+    chown -hR --from="$team_uid" "$TEAM_NAME" "$TEAM_DIR"
+  [ -z "$team_gid" ] || [ "$team_gid" = "$(getent group "$TEAM_NAME" | cut -d: -f3)" ] ||
+    chown -hR --from=":$team_gid" ":$TEAM_NAME" "$TEAM_DIR"
+  team_permissions
+else
+  echo "no backup of the team folder exists; it starts new"
+  team_permissions
+  seed_team
+fi
+make_snapshot_dir "$TEAM_NAME"
 
 apply_quotas
 write_btrbk_conf

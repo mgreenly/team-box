@@ -12,7 +12,7 @@ Add `--region NAME` if the profile names none, and `--deployment NAME` if the bo
 
 - The account, region and address, and the version of this repo that set the deployment up and that built the machine.
 - Whether the machine exists, and its instance type.
-- For every user: when their latest local snapshot and their latest backup to S3 were taken, in UTC, not the admin's local time. The line "(users and keys)" is the backup of what a rebuild needs to recreate the users.
+- For every user: when their latest local snapshot and their latest backup to S3 were taken, in UTC, not the admin's local time. The line "(team folder)" is the same for the folder everyone shares, and "(users and keys)" is the backup of what a rebuild needs to recreate the users.
 
 Both run every hour. Anything older than two hours is marked OVERDUE.
 
@@ -40,6 +40,7 @@ These come from a record the box makes every hour, so a peak or an ended program
   ```
 
   If it succeeds, status will be clean again. If it fails, its message is the cause. The usual ones are a full data volume and a box that cannot reach S3. Tell the admin what it said. Backups failing is urgent: until it is fixed, new work is protected only by the local snapshots.
+- **"the last run that installs and updates the programs failed":** one of Claude Code, Node, Rex or Codex could not be installed or updated, most often because its vendor's site could not be reached. Nobody's files are at risk, and the run tries again every day. If the line is still there the next day, connect as an admin and read `sudo journalctl -u team-box-programs.service`, which names the program and the reason.
 - **An invite "waiting for their key":** the user has not finished joining. If time is short, remind them; if it ran out, invite them again with [add-user.md](add-user.md).
 - **"their invite ended when the box was restored":** invite them again with [add-user.md](add-user.md).
 - **It cannot connect:** its message says what to check: the SSH key on this computer, the admin name (`--as NAME`), and the range of addresses allowed to connect.

@@ -11,7 +11,13 @@ REPLACED=$DATA/replaced
 RESTORING=$DATA/restoring
 STATE=/etc/team-box
 VAR=/var/lib/team-box
-SKILL=/opt/team-box/skill/team-box
+SKILLS=/opt/team-box/skill
+# The team's shared folder: the subvolume, where it is mounted, and the name
+# of the group every person is in and of the account that owns the folder.
+TEAM=$DATA/team
+TEAM_DIR=/srv/team
+TEAM_NAME=team
+TEAM_FILES=/opt/team-box/team
 
 # DEPLOYMENT, DEFAULT_QUOTA, VERSION, DATA_DEVICE, DATA_IOPS, DATA_THROUGHPUT,
 # SWAP_DEVICE
@@ -37,7 +43,7 @@ load_backup_env() {
 }
 
 valid_username() {
-  [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]]
+  [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] && [ "$1" != "$TEAM_NAME" ]
 }
 
 valid_quota() {
@@ -70,10 +76,13 @@ write_btrbk_conf() {
       echo "  subvolume home/$name"
       echo "    snapshot_dir snapshots/$name"
     done
+    echo "  subvolume $TEAM_NAME"
+    echo "    snapshot_dir snapshots/$TEAM_NAME"
   } > /etc/btrbk/btrbk.conf
 }
 
-# The folder that holds one user's snapshots: readable by that user only.
+# The folder that holds one user's snapshots: readable by that user only. The
+# team folder's is made the same way, and is readable by everyone in the team.
 make_snapshot_dir() {
   local name=$1
   mkdir -p "$SNAPSHOTS/$name"
@@ -89,7 +98,7 @@ snapshot_time() {
   date -u -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}" +%s
 }
 
-# The newest snapshot of a user's home, or nothing.
+# The newest snapshot of a user's home or of the team folder, or nothing.
 latest_snapshot() {
   local name=$1 found
   found=$(find "$SNAPSHOTS/$name" -mindepth 1 -maxdepth 1 -type d -name "$name.*" 2>/dev/null | sort | tail -n 1)
@@ -227,11 +236,83 @@ expire_invite() {
   sync_invites
 }
 
-# Link the user skill into a home. One copy is held by the system, so a later
-# version reaches everyone at once.
-link_skill() {
+# Link the user skills into a home, where each kind of agent looks for them.
+# One copy is held by the system, so a later version reaches everyone at once.
+link_skills() {
+  local name=$1 home=$HOMES/$1 group dir skill
+  group=$(id -gn "$name")
+  for dir in .agents .claude; do
+    mkdir -p "$home/$dir/skills"
+    chown -h "$name:$group" "$home/$dir" "$home/$dir/skills"
+    for skill in "$SKILLS"/*/; do
+      skill=$(basename "$skill")
+      ln -sfn "$SKILLS/$skill" "$home/$dir/skills/$skill"
+      chown -h "$name:$group" "$home/$dir/skills/$skill"
+    done
+  done
+}
+
+# What a new home starts with: the file an agent started there reads first,
+# and a link to it where Gemini and Antigravity look. Written once; from then
+# on it is the person's own. Only for a home nobody has signed in to yet,
+# since it writes as root.
+start_home() {
   local name=$1 home=$HOMES/$1
-  mkdir -p "$home/.agents/skills"
-  ln -sfn "$SKILL" "$home/.agents/skills/team-box"
-  chown -h "$name:$(id -gn "$name")" "$home/.agents" "$home/.agents/skills" "$home/.agents/skills/team-box"
+  sed "s/<user>/$name/g" "$TEAM_FILES/home/AGENTS.md" > "$home/AGENTS.md"
+  mkdir -p "$home/.gemini"
+  ln -s ../AGENTS.md "$home/.gemini/AGENTS.md"
+}
+
+# ---------------------------------------------------------------- the team
+#
+# One folder everyone on the box shares, a subvolume of its own mounted at
+# /srv/team. It belongs to a system account nobody can sign in as, and to
+# that account's group, which every person is in.
+
+# Run a command as the account that owns the team folder, so root writes
+# nothing where the team can write.
+as_team() {
+  runuser -u "$TEAM_NAME" -- env HOME="$TEAM_DIR" "$@"
+}
+
+# Make the account and its group. A restore passes the numbers they had, so
+# the files it brings back still belong to them.
+make_team_account() {
+  local uid=${1:-} gid=${2:-} number=()
+  if ! getent group "$TEAM_NAME" >/dev/null; then
+    [ -z "$gid" ] || getent group "$gid" >/dev/null || number=(--gid "$gid")
+    groupadd --system "${number[@]}" "$TEAM_NAME"
+  fi
+  if ! getent passwd "$TEAM_NAME" >/dev/null; then
+    number=()
+    [ -z "$uid" ] || getent passwd "$uid" >/dev/null || number=(--uid "$uid")
+    useradd --system "${number[@]}" --gid "$TEAM_NAME" --home-dir "$TEAM_DIR" --no-create-home \
+      --shell /usr/sbin/nologin "$TEAM_NAME"
+  fi
+}
+
+# The folder is the team's and nobody else's. New folders inside take the
+# group from it, and the default ACL keeps what one person makes writable by
+# the rest, whatever their umask. Git is told the folder and the repositories
+# under it are safe though another user owns them.
+team_permissions() {
+  local dir
+  chown "$TEAM_NAME:$TEAM_NAME" "$TEAM_DIR"
+  chmod 2770 "$TEAM_DIR"
+  setfacl -d -m g::rwx,o::- "$TEAM_DIR"
+  for dir in "$TEAM_DIR" "$TEAM_DIR/repos/*"; do
+    git config --file /etc/gitconfig --get-all safe.directory 2>/dev/null | grep -qxF "$dir" ||
+      git config --file /etc/gitconfig --add safe.directory "$dir"
+  done
+}
+
+# Start the folder from the files this repo carries. Done once, when the box
+# is built; from then on the folder is the team's own.
+seed_team() {
+  as_team git init --quiet --shared=group -b main "$TEAM_DIR"
+  as_team cp -rT "$TEAM_FILES/seed" "$TEAM_DIR"
+  as_team chmod -R g+rwX "$TEAM_DIR"
+  as_team git -C "$TEAM_DIR" add -A
+  as_team git -C "$TEAM_DIR" -c user.name=team-box -c user.email=team-box@localhost \
+    commit --quiet -m "Start the team folder"
 }

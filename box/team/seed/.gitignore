@@ -1,0 +1,12 @@
+# The team's data is not kept in git.
+data/*
+!data/.keep
+
+# The team's repositories are their own git repositories.
+repos/*
+!repos/.keep
+!repos/repos.md
+
+# Programs the team shares are installed, not kept in git.
+bin/*
+!bin/.keep

@@ -25,10 +25,16 @@ wait_for() {
 }
 
 first() {
+  step "root disk"
+  # The template asks for 20 GB. The image's own 8 GB would fill up with the
+  # programs installed below.
+  [ "$(df --output=size -BG / | tail -n 1 | tr -dc 0-9)" -ge 15 ] || { echo "the root disk is smaller than the template asked for"; exit 1; }
+
   step "packages"
   arch=$(dpkg --print-architecture)
   apt-get -q update
-  apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch"
+  apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch" \
+    acl git build-essential chromium curl ca-certificates gpg
 
   step "metadata firewall"
   # Only root may reach the instance metadata address, for good.
@@ -59,6 +65,13 @@ first() {
   echo "UUID=$uuid /home btrfs noatime,subvol=home 0 0" >> /etc/fstab
   mkdir -p /data/snapshots /data/replaced /data/restoring
   chmod 700 /data/replaced /data/restoring
+
+  step "team folder"
+  # A subvolume of its own, beside the homes. Who owns it and what it starts
+  # with wait for the second part, when a restore knows what it held.
+  btrfs subvolume create /data/team
+  mkdir -p /srv/team
+  echo "UUID=$uuid /srv/team btrfs noatime,subvol=team 0 0" >> /etc/fstab
 
   step "/tmp and /var/tmp"
   # Both live on the data volume, in one subvolume with a tenth of its space,
@@ -93,6 +106,7 @@ user_memory=$USER_MEMORY
 user_cores=$USER_CORES
 EOF
   install -m 644 etc/excludes /etc/team-box/excludes
+  install -m 644 etc/profile.sh /etc/profile.d/team-box.sh
   touch /etc/team-box/quotas
   install -m 755 sbin/* /usr/local/sbin/
   install -m 644 systemd/* /etc/systemd/system/
@@ -156,6 +170,11 @@ EOF
   else
     step "backup repository"
     restic cat config >/dev/null 2>&1 || restic init
+    step "team folder"
+    make_team_account
+    team_permissions
+    seed_team
+    make_snapshot_dir "$TEAM_NAME"
   fi
 
   if [ -n "$ADMIN_USER" ] && ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
@@ -170,7 +189,14 @@ EOF
   systemctl disable --now btrbk.timer 2>/dev/null || true
   systemctl restart ssh
   systemctl enable team-box-invites.service
-  systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer team-box-record.timer
+  systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer team-box-record.timer \
+    team-box-programs.timer
+
+  step "programs"
+  # A vendor's outage must not fail the build: the daily run tries again, and
+  # status says so until it has worked.
+  systemctl start team-box-programs.service ||
+    echo "not every program could be installed; the daily run tries again, and status reports it"
 
   step "first snapshot and backup"
   team-box-backup
@@ -178,6 +204,8 @@ EOF
 
   step "self-check"
   findmnt -n /home >/dev/null
+  [ "$(findmnt -n -o FSTYPE /srv/team)" = btrfs ] || { echo "the team folder is not on the data volume"; exit 1; }
+  [ "$(stat -c '%U:%G %a' /srv/team)" = "team:team 2770" ] || { echo "the team folder has the wrong owner or permissions"; exit 1; }
   for dir in /tmp /var/tmp; do
     [ "$(findmnt -n -o FSTYPE "$dir")" = btrfs ] || { echo "$dir is not on the data volume"; exit 1; }
     [ "$(stat -c %a "$dir")" = 1777 ] || { echo "$dir has the wrong permissions"; exit 1; }

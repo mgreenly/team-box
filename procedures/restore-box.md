@@ -1,6 +1,6 @@
 # Restore the box
 
-Rebuilds the machine after it was destroyed or lost, from what the AWS account holds, and restores the users and every home from the latest backup.
+Rebuilds the machine after it was destroyed or lost, from what the AWS account holds, and restores the users, every home and the team folder from the latest backup.
 
 It needs only the AWS profile and the deployment name. Anyone with access to the account can do it, from a fresh copy of this repo, whether or not they ever had an account on the box.
 
@@ -8,7 +8,7 @@ It needs only the AWS profile and the deployment name. Anyone with access to the
 
 - The same address, and the same name if there was one.
 - Every user, with the same username, user number, groups and admin rights.
-- Every home, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
+- Every home, and the team folder, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
 - The box's SSH identity, so nobody gets a warning when they connect.
 - The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again.
 

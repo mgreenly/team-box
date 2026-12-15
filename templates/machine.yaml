@@ -115,6 +115,13 @@ Resources:
         MetadataOptions:
           HttpTokens: required
           HttpPutResponseHopLimit: 1
+        # The root disk, by the name Debian's images give it. The image's own
+        # 8 GB does not hold the programs the box installs; first boot checks
+        # the size, so a name that stopped matching fails the build.
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 20
         NetworkInterfaces:
           - DeviceIndex: 0
             NetworkInterfaceId: !Ref Interface

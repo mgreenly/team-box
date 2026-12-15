@@ -1,6 +1,6 @@
 # Setup
 
-Stands up a new box. The build in step 7 takes 5 minutes or more.
+Stands up a new box. The build in step 7 takes 10 minutes or more.
 
 Follow the steps in order. Do not create or change anything in AWS by hand: the script does all of it, so the same answers always give the same box.
 

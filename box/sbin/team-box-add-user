@@ -1,6 +1,7 @@
 #!/bin/bash
 # Add a user to the box, or invite one again. Their home is its own subvolume,
-# and the next snapshot and backup run covers it with no other change.
+# and the next snapshot and backup run covers it with no other change. They
+# join the team, so the shared folder is theirs to read and write.
 #
 # With a key, the user is added with that key and can connect at once. Without
 # one, they are invited: a temporary password lets them enrol a key of their
@@ -34,6 +35,7 @@ name=$1
 key=${2:-}
 
 need_root
+[ "$name" != "$TEAM_NAME" ] || die "the name $TEAM_NAME is taken by the team folder's own account"
 valid_username "$name" || die "a username starts with a letter and holds only lowercase letters, digits and dashes"
 [ -z "$quota" ] || valid_quota "$quota" || die "a quota is a number followed by K, M, G or T, such as 20G, or the word none"
 [ -z "$key" ] || echo "$key" | ssh-keygen -l -f - >/dev/null 2>&1 || die "that is not a valid SSH public key"
@@ -75,10 +77,12 @@ if [ -n "$key" ]; then
   echo "$key" > "$HOMES/$name/.ssh/authorized_keys"
   chmod 600 "$HOMES/$name/.ssh/authorized_keys"
 fi
-chown -R "$name:$name" "$HOMES/$name"
+start_home "$name"
+chown -hR "$name:$name" "$HOMES/$name"
 chmod 700 "$HOMES/$name"
-link_skill "$name"
+link_skills "$name"
 
+usermod -aG "$TEAM_NAME" "$name"
 [ "$admin" = yes ] && usermod -aG sudo "$name"
 linger "$name"
 set_quota "$name" "$quota"

@@ -74,6 +74,9 @@ backup() {
   box_sudo team-box-backup || die "A snapshot and backup run failed on the box. Its reason is above." "Follow procedures/status.md, fix the cause, and run verify again."
 }
 
+# The file the test user puts in the team folder.
+team_file=/srv/team/data/team-box-verify.txt
+
 # The test users for memory and cores are tbload1, tbload2 and on.
 remove_tester() {
   local name removed=no
@@ -81,6 +84,7 @@ remove_tester() {
     box_sudo "team-box-remove-user $name" > /dev/null
     removed=yes
   done
+  box_sudo "rm -f $team_file"
   # The record of users in the backup must forget the test users too.
   if [ "$removed" = yes ]; then box_sudo team-box-backup; fi
 }
@@ -144,6 +148,7 @@ as_tester '
   echo skipped > skipped/data
   touch skipped/.nobackup
   echo cached > .cache/data
+  (umask 077; echo shared > '"$team_file"')
 '
 backup
 before_change=$(box_ssh "$admin" "date -u +%Y-%m-%dT%H:%M:%S")
@@ -199,6 +204,9 @@ check "a user cannot write anywhere on the root disk" as_tester \
   '[ -z "$(find / -xdev -writable \( -type f -o -type d \) 2> /dev/null | grep -vxE "/tmp|/var/tmp" | head -n 1)" ]'
 check "a user cannot read another user's home" as_tester "! ls /home/$admin/"
 
+check "a user cannot change the programs the box installed" as_tester '
+  [ -z "$(find /opt/codex /etc/profile.d /etc/apt \( ! -user root -o -perm /022 \) ! -type l 2>/dev/null)" ]'
+
 listing=$(box_sudo "team-box-restic ls --host $DEPLOYMENT --tag user:$tester latest")
 check ".git is in the backup" grep -q "/home/$tester/project/.git/config" <<< "$listing"
 check_not "a dependency folder is not in the backup" grep -q "node_modules/module.js" <<< "$listing"
@@ -230,6 +238,48 @@ if [ "$denied" = 0 ]; then
 else
   fail "the box's role may not delete versions, the bucket, or change how long versions are kept"
 fi
+say ""
+
+# ---------------------------------------------------- team folder, programs
+
+say "The team folder"
+check "the test user is on the team, and their home has its starting files and skills" as_tester '
+  id -nG | tr " " "\n" | grep -qx team && grep -q "signed in as .$USER." ~/AGENTS.md &&
+  [ "$(readlink ~/.gemini/AGENTS.md)" = ../AGENTS.md ] &&
+  for d in .agents .claude; do [ -f ~/$d/skills/team-box/SKILL.md ] || exit 1; done'
+check "the team folder is a subvolume of the data volume, open to the team alone" as_tester '
+  [ "$(findmnt -n -o FSTYPE /srv/team)" = btrfs ] && [ "$(stat -c "%U:%G %a" /srv/team)" = "team:team 2770" ]'
+check "it started as a git repository holding the starting files, which any member can use" as_tester '
+  git -C /srv/team log --oneline | grep -q . && [ -f /srv/team/AGENTS.md ] && [ -f /srv/team/repos/repos.md ]'
+check "a file one member made, with a private umask, belongs to the team" as_tester \
+  '[ "$(stat -c %G:%a /srv/team/data/team-box-verify.txt)" = team:660 ]'
+check "and another member can change it" box_ssh "$admin" "echo more >> $team_file"
+check "any member reads the team folder's snapshot, which holds the file" as_tester '
+  snapshot=$(ls -d /data/snapshots/team/*/ | tail -n 1)
+  grep -qx shared "$snapshot/data/team-box-verify.txt"'
+check "the team folder is in the backup" eval \
+  'box_sudo "team-box-restic ls --host $DEPLOYMENT --tag team latest" | grep -qx "$team_file"'
+check "status shows the team folder's snapshot and backup" eval \
+  'grep -q "^(team folder) .* ok$" <<< "$(output box_sudo team-box-status)"'
+check "a team member can make a shared repository, and push to it from their home" as_tester '
+  rm -rf /srv/team/repos/team-box-verify.git ~/team-box-verify &&
+  git init -q --bare --shared=group -b main /srv/team/repos/team-box-verify.git &&
+  git clone -q /srv/team/repos/team-box-verify.git ~/team-box-verify 2>/dev/null && cd ~/team-box-verify &&
+  echo x > f && git add f && git -c user.name=t -c user.email=t@t commit -qm one && git push -q origin main &&
+  rm -rf /srv/team/repos/team-box-verify.git'
+check "programs in the team folder are on the PATH, after the system's own" as_tester \
+  'bash -lc "echo \$PATH" | grep -q ":/srv/team/bin$"'
+say ""
+
+say "The programs"
+check "Claude Code, Node, Rex and Codex are installed, and the daily run that updates them is on" as_tester '
+  claude --version && node --version && npx --version && rex version && codex --version &&
+  ! systemctl is-failed --quiet team-box-programs.service && systemctl is-active --quiet team-box-programs.timer'
+check "a headless browser, the compilers and git are installed" as_tester \
+  'chromium --version && cc --version && make --version && git --version'
+check "the services Rex ships for all users are masked" as_tester '
+  for u in rex.service rex.socket rex-login-server.service rex-login-server.socket; do
+    [ "$(systemctl is-enabled $u 2>/dev/null)" = masked ] || exit 1; done'
 say ""
 
 # ------------------------------------------------------------------ proof 2
@@ -489,7 +539,7 @@ else
   # An invite left pending, which the rebuild must end.
   # shellcheck disable=SC2034 # read inside eval
   pending=$(invite)
-  as_tester 'echo survives > before-rebuild.txt'
+  as_tester "echo survives > before-rebuild.txt; echo survives > $team_file"
   backup
   destroy_machine
   if ! build_machine restore; then
@@ -504,6 +554,13 @@ else
   check "the user's files are back" as_tester '[ "$(cat ~/known.txt)" = one ] && [ "$(cat ~/before-rebuild.txt)" = survives ]'
   check "the user has the same user number and owns their files" as_tester \
     "[ \"\$(id -u)\" = $uid_before ] && [ \"\$(stat -c %U ~/known.txt)\" = \"\$USER\" ] && [ \"\$(stat -c %U ~)\" = \"\$USER\" ]"
+  check "the team folder is back, with its history, and is still the team's alone" as_tester '
+    grep -qx survives /srv/team/data/team-box-verify.txt &&
+    [ "$(stat -c %U:%G /srv/team/data/team-box-verify.txt)" = "$USER:team" ] &&
+    [ "$(stat -c "%U:%G %a" /srv/team)" = "team:team 2770" ] && git -C /srv/team log --oneline | grep -q .'
+  check "and another member can still change what is in it" box_ssh "$admin" "echo more >> $team_file"
+  check "the programs are installed on the rebuilt box" as_tester \
+    'claude --version && node --version && rex version && codex --version && chromium --version'
   check "the admin still has admin rights" box_sudo true
   check "snapshots and backups run on the rebuilt box" box_sudo team-box-backup
   check "the address is the same" [ "$ADDRESS" = "$(stack_output "$BASE_STACK" Address)" ]

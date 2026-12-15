@@ -1,6 +1,6 @@
 ---
 name: team-box
-description: Look after my own home on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, asks how much space they use or what their quota is, wants a folder left out of backups, asks why a program was ended or is slow, how much memory or how many cores they may use, how to keep a job running or schedule one, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
+description: Look after my own home, and the team's shared folder, on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, in their home or in the team folder /srv/team, asks how much space they use or what their quota is, wants a folder left out of backups, asks why a program was ended or is slow, how much memory or how many cores they may use, how to keep a job running or schedule one, wants to sign in from another computer or to add, list or remove an SSH key, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
 ---
 
 # My home on this computer
@@ -51,6 +51,19 @@ Snapshots cannot be changed. Restoring means copying out of one.
 When the current file or folder still exists, restore beside it and let the user choose, unless they asked for it to be replaced.
 
 If what they need is older than the oldest snapshot, or the whole home has to go back to an earlier point, the admin can restore it from the backups. Say so.
+
+## The team folder
+
+`/srv/team` is shared by everyone on this computer: you are all in the group `team`, and each of you can read and change everything in it. Its own `AGENTS.md` says how the team uses it.
+
+It is protected like a home. Its snapshots are in `/data/snapshots/team/`, readable by everyone on the team, named and kept like yours, and restoring from one is the same copy:
+
+```sh
+ls /data/snapshots/team/
+cp -a /data/snapshots/team/team.20260131T1400/data/prices.csv /srv/team/data/prices.csv
+```
+
+Other people use the folder too, so restore beside the current file and say what you did, unless the user asked for it to be replaced. A folder there is left out of backups the same way, with a `.nobackup` file. It has no quota.
 
 ## Show my quota and what holds the space
 
@@ -109,14 +122,44 @@ systemd-run --user --on-calendar=daily --unit=nightly-report /home/$USER/bin/rep
 systemctl --user list-timers
 ```
 
+## Sign in from another computer
+
+Each computer the user connects from has its own key. The keys that may sign in as them are the lines of `~/.ssh/authorized_keys`, one public key a line, and that file is theirs to change. Nothing else is read.
+
+To add a computer:
+
+1. On the new computer, make a key, and show its public half. Never copy a private key from one computer to another.
+
+   ```sh
+   ssh-keygen -t ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+
+2. On this computer, in a session that already works, add that one line. Check it is a public key first: it starts with `ssh-ed25519` or another key type, and is one line.
+
+   ```sh
+   echo 'ssh-ed25519 AAAA... name-of-the-new-computer' >> ~/.ssh/authorized_keys
+   ```
+
+3. Sign in from the new computer before closing the session that works.
+
+To see the keys, with the name at the end of each line saying which computer it is:
+
+```sh
+ssh-keygen -l -f ~/.ssh/authorized_keys
+```
+
+To remove one, delete its line from the file. A computer that was lost or given away should have its line removed. Never remove the last line, or the one for the computer in use: with no working key left, only the admin can let the user back in.
+
 ## When it needs the admin
 
 These need the admin. Tell the user plainly, and say what to ask for:
 
 - Restoring the whole home to an earlier point in time, or anything older than the oldest snapshot.
 - A new account, or admin rights.
-- A lost SSH key, or a new computer to connect from. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and the old key stops working.
+- No working SSH key left: every computer with one is lost or broken. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and every old key stops working. While one key still works, a new computer needs no admin; see above.
 - A bigger quota, or help when the quota is full.
 - A higher ceiling on memory, swap or cores. It applies to everyone, so say why it is needed.
-- Software that has to be installed for everyone.
+- Software that has to be installed for everyone. A program the team wrote can go in `/srv/team/bin` without the admin.
+- Putting the whole team folder back to an earlier point in time. No procedure does it yet; files are copied back from its snapshots, as above.
 - Anything that asks for `sudo` or a password.

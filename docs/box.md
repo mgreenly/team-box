@@ -6,8 +6,8 @@ Rules for the machine itself, its disks, homes and backups, with their reasons.
 - **Only root can reach the instance metadata address**, by a firewall rule set before any account exists. *Why:* the metadata service hands out the role's credentials and the first-boot data, which holds the backup password. No user who is not root may ever read either.
 - **Credentials come from the instance role; no keys are on disk.** Static keys put in `backup.env` work in place of the role with nothing else changed, since restic reads them from its environment. Only the role is tested.
 - **The box configures itself at first boot with cloud-init, with no manual steps.** *Why:* a rebuild must need nobody who knows how.
-- **Packages come from Debian main only**: `btrfs-progs`, `btrbk`, `restic`, `nftables` for the firewall rule, `pwgen` for invite passwords, and Debian's generic kernel (`linux-image-arm64` or `linux-image-amd64`).
-- **The data volume is btrfs, mounted outside `/home`, with a `home` subvolume mounted at `/home`.** *Why:* later additions, such as shared folders, can be sibling subvolumes.
+- **What the box itself runs on comes from Debian main only**: `btrfs-progs`, `btrbk`, `restic`, `nftables` for the firewall rule, `pwgen` for invite passwords, `acl` and `git` for the team folder, and Debian's generic kernel (`linux-image-arm64` or `linux-image-amd64`). The programs installed for people to use are another matter, and four of them come from their vendors: see [team.md](team.md). *Why:* nothing that protects a home depends on a vendor's repository being up or honest.
+- **The data volume is btrfs, mounted outside `/home`, with a `home` subvolume mounted at `/home`.** *Why:* other folders can be sibling subvolumes, as the team folder is.
 - **It is mounted by UUID without `nofail`.** *Why:* a missing data volume must stop the boot, not start a box with empty homes on the root disk.
 - **Simple quotas are turned on when the filesystem is made.** *Why:* they only count data written afterwards. A limit is set per user only when one is given.
 - **Each user's home is its own subvolume.** *Why:* it can be snapshotted, limited and replaced on its own.

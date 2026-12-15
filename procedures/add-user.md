@@ -40,7 +40,7 @@ Give the admin, exactly as printed:
 
 `scripts/status` lists invites still waiting and how long each has left. Once the user signs in with their key, the invite disappears from the list.
 
-The new user's home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. Like everyone, admins included, they share the machine under the same most memory, swap and cores ([limits.md](limits.md)), and they linger: what they leave running, and their own scheduled jobs, carry on while they are signed out, under their own maximums. A guide for looking after their own home, written for whichever AI agent they use, is in their home at `~/.agents/skills/team-box`.
+The new user is on the team: the shared folder `/srv/team` is theirs to read and change, like everyone's. Their home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. Like everyone, admins included, they share the machine under the same most memory, swap and cores ([limits.md](limits.md)), and they linger: what they leave running, and their own scheduled jobs, carry on while they are signed out, under their own maximums. A guide for looking after their own home, written for whichever AI agent they use, is in their home at `~/.agents/skills/team-box`.
 
 ## Invite someone again
 
