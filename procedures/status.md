@@ -20,7 +20,7 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
 
 Under MEMORY AND CORES, over the period:
 
-- **The system's part** against what the system is using now.
+- **Reserved for the system**: the system's reserve, against what the system is using now.
 - **Shared by people**: the pool, how much of it is in use now and at the peak, and how many times it ran out.
 - **Swap**: in use now and at the peak.
 - **Memory pressure**: how much of the last minute and the last five people's programs spent waiting for memory, and the seconds in all over the period. With swap on disk, a box that is too small gets slow before it ends programs, so this and swap are the first signs.

@@ -49,9 +49,9 @@ This is the first of five questions about size. Give the admin this rule, in the
 >
 > We recommend 3 GB of memory and 0.33 cores for each of them for average agentic work. Power users and coders can need much more.
 >
-> Then add the system's part: 2 GB, plus 1 GB more at 32 GB, at 64 GB, at 128 GB and at 256 GB. The system needs no cores set aside.
+> Then add 2 GB reserved for the system, plus 1 GB more at 32 GB, at 64 GB, at 128 GB and at 256 GB. The system needs no cores set aside.
 >
-> For example, 6 people working at the same time need 18 GB and 2 cores. With the system's part that is 21 GB, so a machine with 32 GB.
+> For example, 6 people working at the same time need 18 GB and 2 cores. With the system's reserve that is 21 GB, so a machine with 32 GB.
 >
 > This will be a guess. Experience will show whether it is sized correctly. If it turns out too large or too small, you can resize it later.
 
@@ -86,7 +86,7 @@ Then ask: **which machine?** The default is `m7g.large`: 8 GB of memory and 2 co
 
 These are ARM machines, which cost less than Intel for the same work. The Intel ones have an `i` in place of the `g`, such as `m7i.large`, and cost about a fifth more; choose one only when someone needs software that runs on Intel alone. Prices are on-demand in `us-east-1` and differ a little by region. A box cannot move between ARM and Intel later.
 
-The smallest machine the box runs on has 4 GB: the system's part leaves less than 1 GB for people on anything smaller.
+The smallest machine the box runs on has 4 GB: on anything smaller, less than 1 GB is left for people after the 2 GB reserved for the system.
 
 ## 5. The other four questions
 

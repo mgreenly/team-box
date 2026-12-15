@@ -29,7 +29,7 @@ function nominal_gib(mib,   s) {
   }
 }
 
-# What the system keeps: 2 GiB, and 1 GiB more at 32, 64, 128 and 256 GiB.
+# Reserved for the system: 2 GiB, and 1 GiB more at 32, 64, 128 and 256 GiB.
 function system_gib(gib,   n) {
   n = 2
   if (gib >= 32) n++
@@ -134,13 +134,13 @@ BEGIN {
 
   if (out == "plan") {
     if (too_small) {
-      print "This machine is too small: what the system keeps leaves less than 1 GB for people."
+      print "This machine is too small: after the memory reserved for the system, less than 1 GB is left for people."
       exit 0
     }
     about = kind == "nominal" ? "about " : ""
     printf "  %-34s %-30s %s\n", "", "Memory", "Cores"
     printf "  %-34s %-30s %s\n", "The machine" (type == "" ? "" : ", " type), num(machine) " GB (" about gb(usable) " usable)", num(cores)
-    printf "  %-34s %-30s %s\n", "Kept for the system", gb(sysmib), "priority, none set aside"
+    printf "  %-34s %-30s %s\n", "Reserved for the system", gb(sysmib), "priority, none set aside"
     printf "  %-34s %-30s %s\n", "Shared by people", about gb(pool), num(cores)
     printf "  %-34s %-30s %s\n", "The most one person can take", num(V["user_memory"]) " GB", num(V["user_cores"])
     print ""

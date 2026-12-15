@@ -1,6 +1,6 @@
 #!/bin/bash
 # Show each user's latest local snapshot and latest backup, and flag any that
-# are overdue, then memory, swap and cores: the system's part, the pool, and
+# are overdue, then memory, swap and cores: the system's reserve, the pool, and
 # each person's use, peaks, programs ended and time held back over the last
 # days (7 unless --days says otherwise). Runs are hourly, so anything older
 # than two hours is overdue. Exits 3 when something is overdue.

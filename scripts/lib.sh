@@ -509,7 +509,7 @@ plan() {
 check_figures() {
   local name option bad problems=""
   [ "$F_too_small" = no ] ||
-    die "'$1' is too small: what the system keeps, 2 GB, leaves less than 1 GB for people." "Choose a machine with at least 4 GB of memory."
+    die "'$1' is too small: after the 2 GB reserved for the system, less than 1 GB is left for people." "Choose a machine with at least 4 GB of memory."
   for name in swap user_swap user_memory user_cores; do
     bad=F_bad_$name
     option=--${name//_/-}

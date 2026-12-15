@@ -1,5 +1,5 @@
 #!/bin/bash
-# The system's part, the pool all people share, and each person's most
+# The system's reserve, the pool all people share, and each person's most
 # memory, swap and cores. The four figures from setup are kept in one file,
 # /etc/team-box/limits; everything else is worked out from the machine's real
 # size every time they are applied, at every boot among others.
@@ -74,9 +74,9 @@ put() {
 apply() {
   local changed="" head="# Written by team-box-limits from /etc/team-box/limits. Changes made here are lost."
   compute
-  [ "$L_too_small" = no ] || die "this machine is too small: what the system keeps leaves less than 1 GB for people"
+  [ "$L_too_small" = no ] || die "this machine is too small: after the memory reserved for the system, less than 1 GB is left for people"
 
-  # The pool: everything but the system's part, shared by all people, admins
+  # The pool: everything but the system's reserve, shared by all people, admins
   # included. Users weigh the same on the CPU and the disk, and the system
   # twice all users together.
   changed+=$(put "$UNITS/user.slice.d/team-box.conf" "$head

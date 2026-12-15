@@ -227,20 +227,20 @@ def report(days):
     pool_now = live.get("pool")
     in_use = info["MemTotal"] - info["MemAvailable"]
     pool_held = (pool_now["mem"] - keyed(CGROUP + "/user.slice/memory.stat", "file")) if pool_now else 0
-    print("  The system's part   %s GB; the system uses %s GB now, outside the page cache"
+    print("  Reserved for the system  %s GB; the system uses %s GB now, outside the page cache"
           % (gb(int(limits.get("system_mib", 0)) * mib), gb(max(0, in_use - pool_held))))
-    print("  Shared by people    %s GB; in use %s GB now, %s GB at the peak; it ran out %d time(s)"
+    print("  Shared by people          %s GB; in use %s GB now, %s GB at the peak; it ran out %d time(s)"
           % (gb(int(limits.get("pool_mib", 0)) * mib), gb(pool_now["mem"]) if pool_now else "-",
              gb(pool.get("mem_peak", 0)), pool.get("oom", 0)))
-    print("  Swap                %s GB; in use %s GB now, %s GB at the peak, of which people %s GB now"
+    print("  Swap                      %s GB; in use %s GB now, %s GB at the peak, of which people %s GB now"
           % (gb(info["SwapTotal"]), gb(info["SwapTotal"] - info["SwapFree"]), gb(pool.get("swap_peak", 0)),
              gb(pool_now["swap"]) if pool_now else "-"))
     pressure = read(CGROUP + "/user.slice/memory.pressure").splitlines()
     some = dict(p.split("=") for p in pressure[0].split()[1:]) if pressure else {}
-    print("  Memory pressure     people waited on memory %s%% of the last minute, %s%% of the last 5;"
+    print("  Memory pressure           people waited on memory %s%% of the last minute, %s%% of the last 5;"
           " %d s in all in the period" % (some.get("avg60", "-"), some.get("avg300", "-"), pool.get("stall_some", 0) // 1000000))
     if system:
-        print("  System services     %s GB at the peak, page cache included" % gb(system.get("mem_peak", 0)))
+        print("  System services           %s GB at the peak, page cache included" % gb(system.get("mem_peak", 0)))
     print("")
 
     people = sorted((k for k in s if k.startswith("uid:")), key=lambda k: name_of(k[4:]))

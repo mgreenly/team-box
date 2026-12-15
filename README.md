@@ -4,7 +4,7 @@ A shared Linux computer on AWS for a small team, set up and looked after by an A
 
 Every person gets their own home. Every home is snapshotted hourly on the box and backed up hourly to S3, so a deleted file, a whole home, or the whole machine can be brought back. Anyone with access to the AWS account can restore a lost box from the account alone.
 
-Everyone shares the machine's memory and cores, with a part kept for the system and a ceiling on what any one person can take, so one runaway program costs only its owner. The box reports how full it gets, and moves to a bigger or smaller machine without losing anything.
+Everyone shares the machine's memory and cores, with some memory reserved for the system and a ceiling on what any one person can take, so one runaway program costs only its owner. The box reports how full it gets, and moves to a bigger or smaller machine without losing anything.
 
 ## Using it
 
