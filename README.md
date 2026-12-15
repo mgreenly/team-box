@@ -1,3 +1,6 @@
+> [!WARNING]
+> This is unsupported AI slop.
+
 # team-box
 
 A shared Linux computer on AWS for a small team, set up and looked after by an AI agent on the admin's behalf.
