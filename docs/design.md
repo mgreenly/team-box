@@ -1,0 +1,20 @@
+# What a box is
+
+What gets built, how the machine is shared between its users, and how each home is protected.
+
+One Debian 13 machine in its own small network, reached by SSH only, with a fixed address. Every user's home is its own btrfs subvolume on a separate encrypted data volume.
+
+The machine is shared. A part of its memory, and priority on its cores and disk, is kept for the system, so no user can take what the box itself needs. Everything else is one pool that all users share, admins included, with a ceiling on what any one of them can take: the most memory, swap and cores one person can have. A ceiling reserves nothing; it is there so one person's runaway program costs that person and nobody else. Swap is on a disk of its own, with a compressed cache in memory in front of it, so the memory of idle programs makes room for people who are working.
+
+Sharing is offered because it is almost always cheaper to make one shared machine bigger than to size a machine so every user has a guaranteed part; machine sizes come in large steps, and when a box moves to the next one everyone on it gets the whole step; and many users are idle much of the time, so what they are not using is there for whoever is working.
+
+The risk, as the admin is told it: a person who reaches their memory ceiling has their largest program ended, and nobody else's is. While that program fills its swap, other people's memory-heavy work can be slower; signing in is not. If too many people are busy at once, the box first gets slower, as idle programs move to swap and back, and if it goes on, memory runs out and the box ends the largest running program, whoever it belongs to. The answer to both is a bigger machine, and moving to one keeps everything.
+
+Each home is protected twice:
+
+- **Local snapshots**, hourly, kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. A user reads their own without root, to get back a file or folder.
+- **Backups to S3**, hourly, with restic, kept hourly for 24 hours, daily for 14 days, weekly for 8 weeks and monthly for 12 months. The admin restores a whole home to a point in time from these. They also hold the users, groups, password hashes and SSH host keys, so a lost machine can be rebuilt exactly.
+
+Every snapshot and backup from the last day is kept too, so one started by hand is not dropped by the next hourly run.
+
+A user joins by invite. The admin runs add-user and sends the user two things separately: a temporary password, and a join block of instructions for the user's AI agent. The agent makes the user a key; the user sends its public half with the password; the first sign-in with the key ends the password. Until then the password gets nothing but that one step, and the invite ends by itself after 24 hours. [procedures/add-user.md](../procedures/add-user.md) explains it for the admin.

@@ -16,4 +16,4 @@ You need an AWS account, and a computer with `git`, `ssh` and the AWS CLI: Linux
 
 The agent asks a few questions, shows what it will do and what it will cost, and waits for your go-ahead before it builds or destroys anything.
 
-[AGENTS.md](AGENTS.md) describes what gets built, the rules it follows and why, and what is not built yet. The steps the agent follows are in [procedures/](procedures/).
+[docs/](docs/) describes what gets built, the rules it follows and why, and what is not built yet. The steps the agent follows are in [procedures/](procedures/).

@@ -1,0 +1,13 @@
+# Restoring, moving and destroying
+
+Rules for bringing back a home or a box, moving to another size, and destroying, with their reasons.
+
+- **Restoring a user keeps the replaced home aside until the admin confirms.** *Why:* a restore to the wrong time can be undone.
+- **Restoring a user brings back the whole home as it was, SSH keys included.** A key that stops working is fixed by inviting the user again. *Why:* keys are files in the home like any other, and how far back to go is the admin's choice.
+- **Restoring the box ends every invite.** No password works on the restored box, an unproven key of a pending user is removed, and status names who must be invited again.
+- **Restoring the box always restores from S3.** *Why:* it is the case that must work when everything else is gone.
+- **Restoring the box recreates only people**, the accounts numbered 1000 and up, with their groups and memberships. It brings back the limits as they were at the last backup, on a machine of the size the box last had, and every person lingers again. *Why:* system accounts belong to the fresh image and may differ between image versions.
+- **Moving to another size keeps everything but what is in memory.** The machine stops and starts; the address, the disks, the users and the backups stay. The new type must be of the same kind, ARM or Intel, since the disk holds one kind's system.
+- **Destroying the machine takes a last backup first**, and stops if it fails, unless told not to.
+- **Destroying everything asks the admin to type the deployment name**, and ends by showing that nothing tagged with it remains.
+- **Verify removes its test users everywhere**, the backups included.
