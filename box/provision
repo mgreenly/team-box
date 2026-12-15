@@ -34,7 +34,7 @@ first() {
   arch=$(dpkg --print-architecture)
   apt-get -q update
   apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch" \
-    acl git build-essential chromium curl ca-certificates gpg
+    acl git build-essential chromium curl ca-certificates gpg tree
 
   step "metadata firewall"
   # Only root may reach the instance metadata address, for good.

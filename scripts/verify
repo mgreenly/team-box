@@ -275,8 +275,8 @@ say "The programs"
 check "Claude Code, Node, Rex and Codex are installed, and the daily run that updates them is on" as_tester '
   claude --version && node --version && npx --version && rex version && codex --version &&
   ! systemctl is-failed --quiet team-box-programs.service && systemctl is-active --quiet team-box-programs.timer'
-check "a headless browser, the compilers and git are installed" as_tester \
-  'chromium --version && cc --version && make --version && git --version'
+check "a headless browser, the compilers, git and tree are installed" as_tester \
+  'chromium --version && cc --version && make --version && git --version && tree --version'
 check "the services Rex ships for all users are masked" as_tester '
   for u in rex.service rex.socket rex-login-server.service rex-login-server.socket; do
     [ "$(systemctl is-enabled $u 2>/dev/null)" = masked ] || exit 1; done'
