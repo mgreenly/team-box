@@ -384,7 +384,7 @@ build_machine() {
       > "$WORK/machine.json"
   )
 
-  say "Building the machine. This usually takes about eight minutes, a restart included..."
+  say "Building the machine. This takes 5 minutes or more, a restart included..."
   aws_ cloudformation create-stack --stack-name "$MACHINE_STACK" \
     --template-body "file://$ROOT/templates/machine.yaml" --parameters "file://$WORK/machine.json" \
     --on-failure DO_NOTHING --tags "Key=$TAG_KEY,Value=$DEPLOYMENT" > /dev/null

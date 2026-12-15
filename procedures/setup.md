@@ -1,6 +1,6 @@
 # Setup
 
-Stands up a new box. The whole procedure takes about fifteen minutes, most of it waiting for the build in step 7.
+Stands up a new box. The build in step 7 takes 5 minutes or more.
 
 Follow the steps in order. Do not create or change anything in AWS by hand: the script does all of it, so the same answers always give the same box.
 
@@ -22,10 +22,12 @@ Optional. Mention each once, with its default, and take the default unless the a
 | What | Option | Default |
 | --- | --- | --- |
 | A name for this box. It labels everything, so one account can hold several boxes. | `--deployment` | `team-box` |
-| A domain name for the box, such as `box.example.com`. | `--domain` | none; the box is reached by its address |
+| A domain the admin owns, such as `example.com`, to give the box a name on it. See below. | `--domain` | none; the box is reached by its address |
 | The size of the data volume that holds every home, in GB. It cannot be grown later by this repo. | `--volume-size` | `50` |
 | The addresses allowed to connect by SSH. | `--ssh-range` | `0.0.0.0/0`: anywhere; only people with a key get in |
 | A disk quota for each new user: the most disk space their home can use, such as `20G`. | `--default-quota` | none |
+
+If the admin gives a domain, ask whether to create a name on it for the box, and propose the box's name as the subdomain: for the box `team-box` and the domain `example.com`, the name `team-box.example.com`. They may choose another subdomain, or the domain itself. Pass the whole name: `--domain team-box.example.com`.
 
 The size of the machine comes next, in steps 4 and 5.
 
@@ -151,6 +153,29 @@ When it ends with "The box is up", give the admin, exactly as printed:
 - If the plan said no DNS record would be created: the address to point the name at. They create an A record for the name, with that address, wherever the domain is managed. The name works only after they do, and only if the domain is one they really own.
 
 Then have the admin connect once with the `ssh` line to see that it works. The first time, SSH asks whether to trust the box; answering yes is right.
+
+## 9. Add a short name
+
+Ask the admin whether to add a short name for the box to SSH on their computer, so they can connect with `ssh NAME` instead of the address. Recommend the box's name, the deployment name: `team-box` unless another was chosen. They may choose another.
+
+On a yes, add this entry to `~/.ssh/config`, creating the file if there is none, with the short name, the address and the admin's username exactly as setup printed them:
+
+```
+Host team-box 203.0.113.10
+  HostName 203.0.113.10
+  User alex
+```
+
+If setup was given `--ssh-key`, add two more lines, with that path:
+
+```
+  IdentityFile ~/keys/box_ed25519
+  IdentitiesOnly yes
+```
+
+Put the entry above any `Host *` or `Match` line, because SSH takes the first value it finds for each setting. If an entry for the same short name or address is already there, show it to the admin and replace it only with their agreement. The address stays on the `Host` line: the scripts connect to the address, so they find the key through the entry too.
+
+Check it: `ssh NAME true` must finish without an error and without asking anything. Then tell the admin they connect with `ssh NAME` from now on.
 
 Suggest [verify.md](verify.md) next: it proves that backup and restore really work. Further users are added with [add-user.md](add-user.md). [status.md](status.md) shows, as people use the box, whether its size and figures are right.
 

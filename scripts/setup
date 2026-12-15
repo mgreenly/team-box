@@ -116,6 +116,10 @@ if [ -n "$domain" ]; then
     esac
   done <<< "$zones"
 fi
+# How long resolvers may cache the record: 900 seconds at a zone's apex, 60 on
+# a subdomain.
+record_ttl=60
+[ "$domain" != "$zone_name" ] || record_ttl=900
 
 # --------------------------------------------------------------------- plan
 
@@ -175,7 +179,7 @@ json_parameters \
   Deployment "$DEPLOYMENT" AdminUser "$admin_user" AdminKey "$admin_key" \
   InstanceType "$instance_type" VolumeSize "$volume_size" SshRange "$ssh_range" \
   SwapDisk "$swap_disk" Swap "$swap" UserSwap "$user_swap" UserMemory "$user_memory" UserCores "$user_cores" \
-  DefaultQuota "$default_quota" Domain "$domain" HostedZoneId "$zone_id" \
+  DefaultQuota "$default_quota" Domain "$domain" HostedZoneId "$zone_id" RecordTtl "$record_ttl" \
   RepoVersion "$(repo_version)" > "$WORK/base.json"
 aws_ cloudformation create-stack --stack-name "$BASE_STACK" \
   --template-body "file://$ROOT/templates/base.yaml" --parameters "file://$WORK/base.json" \

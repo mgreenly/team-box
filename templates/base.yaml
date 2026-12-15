@@ -46,6 +46,10 @@ Parameters:
     Type: String
     Default: ''
     Description: The zone to create the record in. Empty when the account holds no zone for the domain.
+  RecordTtl:
+    Type: String
+    Default: '60'
+    Description: The record's TTL in seconds, 900 at the zone's apex and 60 on a subdomain.
   RepoVersion:
     Type: String
 
@@ -156,7 +160,7 @@ Resources:
       HostedZoneId: !Ref HostedZoneId
       Name: !Ref Domain
       Type: A
-      TTL: '300'
+      TTL: !Ref RecordTtl
       ResourceRecords:
         - !Ref Address
 

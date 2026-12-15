@@ -77,15 +77,7 @@ ssh-keygen -t ed25519
 
 Press Enter to accept where it is saved. A passphrase is optional; it protects the key if the computer is stolen. The public key is then `~/.ssh/id_ed25519.pub`.
 
-If the key is kept anywhere other than `~/.ssh/`, SSH does not find it by itself. Until it is told, every script needs `--ssh-key` with the path of the private half, and the person adds `-i` with that path when they connect. To tell SSH once, the person adds an entry to `~/.ssh/config` on their own computer when the box is up, naming the box's address and, if it has one, its name, exactly as setup printed them:
-
-```
-Host 203.0.113.10 box.example.com
-  IdentityFile ~/keys/box_ed25519
-  IdentitiesOnly yes
-```
-
-`Host` must name the address itself: the scripts connect to the address, so a nickname would not apply to them. The person edits this file themselves; no script changes it.
+If the key is kept anywhere other than `~/.ssh/`, SSH does not find it by itself. Until it is told, every script needs `--ssh-key` with the path of the private half, and the person adds `-i` with that path when they connect. When the box is up, setup offers to tell SSH once, with an entry in `~/.ssh/config` on their computer ([setup.md](setup.md), step 9); after that neither is needed.
 
 Every other user of the box gets their own key on their own computer when they join: the join block from [add-user.md](add-user.md) has their agent make it. If a user sends the admin a key instead, it is the public line, the contents of the `.pub` file. Never accept or send a file without `.pub`: that is the private half.
 
