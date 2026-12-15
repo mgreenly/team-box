@@ -18,8 +18,8 @@ Optional:
   --deployment NAME     a name for this box, default the remembered one, else team-box; it labels and prefixes everything
   --domain NAME         a domain name for the box, such as box.example.com
   --instance-type TYPE  the machine type, default m7g.large (ARM, 8 GB, 2 cores)
-  --swap GB             how much swap; default half the machine's memory
-  --user-swap GB        the most swap one person can have; default 2
+  --swap GB             how much swap; default the machine's memory
+  --user-swap GB        the most swap one person can have; default 1
   --user-memory GB      the most memory one person can have; default by the machine's size
   --user-cores N        the most cores one person can have, such as 1 or 0.5; default by the machine's size
   --volume-size GB      the size of the data volume in GB, default 50

@@ -121,8 +121,8 @@ BEGIN {
     pool_gib = 1
   }
 
-  figure("swap", swap, machine / 2 < 1 ? 1 : machine / 2, 1, machine * 2, " GB")
-  figure("user_swap", user_swap, V["swap"] < 2 ? V["swap"] : 2, 1, V["swap"], " GB")
+  figure("swap", swap, machine < 1 ? 1 : machine, 1, machine * 2, " GB")
+  figure("user_swap", user_swap, 1, 1, V["swap"], " GB")
   rm = rec_memory_gib(machine, pool_gib)
   figure("user_memory", user_memory, rm > pool_gib ? pool_gib : rm, 1, pool_gib, " GB")
   rc = rec_cores(cores)

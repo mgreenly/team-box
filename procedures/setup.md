@@ -100,11 +100,11 @@ Under "The figures, with what this machine allows" it prints, for that machine, 
 
 > **How much swap?**
 >
-> Swap is disk space the box uses to hold the memory of programs that are idle, so there is more memory for people who are working. We recommend half the machine's memory. On this machine you can choose from 1 to 16 GB, and we recommend 4 GB.
+> Swap is disk space the box uses to hold the memory of programs that are idle, so there is more memory for people who are working. We recommend as much as the machine's memory; disk for swap costs a few cents a GB a month. On this machine you can choose from 1 to 16 GB, and we recommend 8 GB.
 
 > **The most swap one person can have?**
 >
-> This stops one person's programs from filling the swap. You can choose from 1 to 4 GB, and we recommend 2 GB.
+> This stops one person's programs from filling the swap, and ends a runaway program of theirs sooner. 1 GB holds what an idle person leaves running, such as an agent waiting for them. You can choose from 1 to 8 GB, and we recommend 1 GB.
 
 > **The most memory one person can have?**
 >
