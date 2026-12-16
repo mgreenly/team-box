@@ -18,6 +18,8 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
 
 - Under INVITES, when there are any: each invite still waiting for its user's key, with the time left, and each user whose invite was ended by a restore of the box. A user just invited has no snapshot or backup yet, so their line is OVERDUE until the next hourly run.
 
+- Under DATABASES, when there are any: each user who has a PostgreSQL database of their own, and whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice and needs nothing done.
+
 Under MEMORY AND CORES, over the period:
 
 - **Reserved for the system**: the system's reserve, against what the system is using now.

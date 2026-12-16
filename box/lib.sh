@@ -114,6 +114,40 @@ linger() {
   loginctl enable-linger "$1"
 }
 
+# A person's own services: their systemd, and everything it runs for them,
+# such as their database and their timers. Their SSH sessions are not part of
+# it. Stopped before a home is swapped for another, so nothing of theirs goes
+# on writing into the home that was replaced; a cluster stopped this way
+# writes everything out first.
+services_running() {
+  systemctl is-active --quiet "user@$(id -u "$1").service"
+}
+
+stop_services() {
+  systemctl stop "user@$(id -u "$1").service"
+}
+
+start_services() {
+  systemctl start "user@$(id -u "$1").service"
+}
+
+# Whether a person has an SSH session open: each is a scope of its own in
+# their slice, beside their systemd.
+signed_in() {
+  compgen -G "/sys/fs/cgroup/user.slice/user-$(id -u "$1").slice/session-*.scope" >/dev/null
+}
+
+# Whether a person has a database, and whether it runs. Root only looks.
+has_database() {
+  [ -f "$HOMES/$1/.local/share/team-box/postgres/PG_VERSION" ]
+}
+
+database_running() {
+  local uid
+  uid=$(id -u "$1")
+  [ -d "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice/team-box-postgres.service" ]
+}
+
 quota_of() {
   awk -v u="$1" '$1 == u { print $2 }' "$STATE/quotas"
 }

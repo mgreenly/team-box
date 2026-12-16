@@ -1,0 +1,287 @@
+#!/bin/bash
+# A person's own PostgreSQL cluster, run by that person with no root. The
+# cluster is a folder in their home, so the hourly snapshots and backups hold
+# it with everything else there, and a service of their own runs it. Nobody
+# has one until they ask: "enable" makes it.
+#
+# The service starts the cluster through "run", below, which is where the two
+# things a person cannot change are set: the socket's folder, which only they
+# can open, and no network address.
+
+set -euo pipefail
+
+SERVICE=team-box-postgres.service
+PROGRAMS=/usr/lib/postgresql
+
+die() {
+  echo "team-box-db: $1" >&2
+  [ -z "${2:-}" ] || echo "What to do: $2" >&2
+  exit 1
+}
+
+usage() {
+  cat >&2 <<EOF
+usage: team-box-db enable                          make your database if there is none, start it, and have it start at boot
+       team-box-db disable                         stop it, and stop it starting at boot; the data is kept
+       team-box-db status                          whether you have one, whether it runs, and the space it takes
+       team-box-db destroy --yes                   stop it and delete all its data
+       team-box-db restore SNAPSHOT                put the whole database back as it was in a snapshot
+       team-box-db restore --confirm               delete what a restore kept aside
+       team-box-db restore --undo                  put back what a restore replaced
+       team-box-db extract SNAPSHOT DATABASE       write one database, as it was in a snapshot, to a file
+
+SNAPSHOT is a name from: ls /data/snapshots/$USER/
+EOF
+  exit 2
+}
+
+[ "$(id -u)" -ne 0 ] || die "this is run by a person for their own database, never as root" "run it again without sudo"
+USER=$(id -un)
+HOME=$(getent passwd "$USER" | cut -d: -f6)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[ -d "$XDG_RUNTIME_DIR" ] ||
+  die "your session has no runtime folder, which the database's socket needs" "sign in to this computer by SSH as yourself and run it there"
+
+DIR=$HOME/.local/share/team-box/postgres
+KEPT=$DIR.replaced
+SOCKETS=$XDG_RUNTIME_DIR/postgresql
+SNAPSHOTS=/data/snapshots/$USER
+export PGHOST=$SOCKETS
+
+# The folder of PostgreSQL's programs for one major version.
+programs() {
+  echo "$PROGRAMS/$1/bin"
+}
+
+# The newest major version this computer has.
+newest() {
+  find "$PROGRAMS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2> /dev/null | sort -n | tail -n 1
+}
+
+exists() {
+  [ -f "$DIR/PG_VERSION" ]
+}
+
+need_cluster() {
+  exists || die "you have no database" "make one with: team-box-db enable"
+}
+
+running() {
+  systemctl --user is-active --quiet "$SERVICE"
+}
+
+starts_at_boot() {
+  systemctl --user is-enabled --quiet "$SERVICE" 2> /dev/null
+}
+
+start() {
+  systemctl --user start "$SERVICE" ||
+    die "the database did not start" "read why with: journalctl --user -u $SERVICE -n 30"
+}
+
+stop() {
+  systemctl --user stop "$SERVICE"
+}
+
+# A cluster can only be run by the major version that made it.
+need_version() {
+  local version
+  version=$(cat "$1/PG_VERSION")
+  [ -x "$(programs "$version")/postgres" ] ||
+    die "that database was made by PostgreSQL $version, and this computer has $(newest)" \
+      "it cannot be started here. Ask the admin: moving a database to a new major version is not something this computer does by itself"
+  echo "$version"
+}
+
+# The folder of a snapshot's cluster. Takes a snapshot's name or its path.
+snapshot_cluster() {
+  local name
+  name=$(basename "$1")
+  [ -d "$SNAPSHOTS/$name" ] ||
+    die "there is no snapshot named $name" "list yours with: ls $SNAPSHOTS/"
+  [ -f "$SNAPSHOTS/$name/.local/share/team-box/postgres/PG_VERSION" ] ||
+    die "the snapshot $name holds no database" \
+      "see which do with: ls -d $SNAPSHOTS/*/.local/share/team-box/postgres"
+  echo "$SNAPSHOTS/$name/.local/share/team-box/postgres"
+}
+
+# Copy a cluster out of a snapshot. On this disk a copy shares the
+# snapshot's data until it changes, so it is quick and takes no space. The
+# snapshot was taken while the cluster ran, so it holds the file that says
+# so; the copy is not running.
+copy_cluster() {
+  cp -a --reflink=auto "$1" "$2"
+  rm -f "$2/postmaster.pid"
+}
+
+case ${1:-} in
+  # Started by the service, and by nothing else.
+  run)
+    need_cluster
+    version=$(need_version "$DIR")
+    # After a snapshot or backup is put back, the file that says the cluster
+    # is running names a program that is gone, or by now somebody else's.
+    if [ -f "$DIR/postmaster.pid" ]; then
+      pid=$(head -n 1 "$DIR/postmaster.pid")
+      [ "$(cat "/proc/$pid/comm" 2> /dev/null || true)" = postgres ] || rm -f "$DIR/postmaster.pid"
+    fi
+    exec "$(programs "$version")/postgres" -D "$DIR" -k "$SOCKETS" -c listen_addresses=
+    ;;
+
+  enable)
+    [ $# -eq 1 ] || usage
+    if ! exists; then
+      [ ! -e "$DIR" ] || die "$DIR exists and is not a database" "move it away, then run this again"
+      version=$(newest)
+      [ -n "$version" ] || die "PostgreSQL is not installed on this computer" "ask the admin"
+      new=$DIR.new
+      rm -rf "$new"
+      mkdir -p "$(dirname "$DIR")"
+      "$(programs "$version")/initdb" -D "$new" --auth=peer --encoding=UTF8 --locale=C.UTF-8 > /dev/null ||
+        die "the database could not be made" "the reason is above; if your home is full, see your quota with: cat /var/lib/team-box/usage/$USER"
+      cat >> "$new/postgresql.conf" <<'EOF'
+
+# Written by team-box-db when this database was made. The file is yours to
+# change; restart with "team-box-db disable" and "team-box-db enable".
+# Small, so many people's databases fit in this computer's memory. Raise it
+# if yours is slow and large.
+shared_buffers = 32MB
+# The socket's folder and "no network address" are set where the database is
+# started, and a line here does not change them.
+EOF
+      # A database with your own name, so that psql with nothing after it
+      # connects. Made before the cluster ever runs.
+      echo "CREATE DATABASE \"$USER\";" |
+        "$(programs "$version")/postgres" --single -D "$new" postgres > /dev/null 2> "$new.log" ||
+        { cat "$new.log" >&2; die "the database could not be made" "the reason is above"; }
+      rm -f "$new.log"
+      mv "$new" "$DIR"
+      echo "made your database, with PostgreSQL $version, in $DIR"
+    fi
+    need_version "$DIR" > /dev/null
+    systemctl --user enable --quiet "$SERVICE"
+    start
+    echo "your database is running, and starts when this computer does"
+    echo "connect with: psql"
+    ;;
+
+  disable)
+    [ $# -eq 1 ] || usage
+    need_cluster
+    systemctl --user disable --quiet --now "$SERVICE"
+    echo "your database is stopped, and stays stopped; its data is kept"
+    echo "start it again with: team-box-db enable"
+    ;;
+
+  status)
+    [ $# -eq 1 ] || usage
+    if ! exists; then
+      echo "you have no database; make one with: team-box-db enable"
+      exit 0
+    fi
+    echo "database:        PostgreSQL $(cat "$DIR/PG_VERSION"), in $DIR"
+    if running; then echo "running:         yes; connect with: psql"; else echo "running:         no"; fi
+    if starts_at_boot; then echo "starts at boot:  yes"; else echo "starts at boot:  no"; fi
+    echo "space:           $(du -sh "$DIR" 2> /dev/null | cut -f1)"
+    [ ! -e "$KEPT" ] || echo "kept aside:      $(du -sh "$KEPT" 2> /dev/null | cut -f1), by a restore; end it with: team-box-db restore --confirm, or --undo"
+    ;;
+
+  destroy)
+    [ "${2:-}" = --yes ] && [ $# -eq 2 ] ||
+      die "this deletes your database and everything in it" "if that is what you want, run: team-box-db destroy --yes"
+    [ -e "$DIR" ] || [ -e "$KEPT" ] || die "you have no database"
+    systemctl --user disable --quiet --now "$SERVICE" 2> /dev/null || true
+    rm -rf "${DIR:?}" "${KEPT:?}"
+    echo "deleted your database"
+    echo "the snapshots and backups made so far still hold it until they age out, for up to 8 weeks on this computer,"
+    echo "and until then its space stays counted against your quota. To get it back: team-box-db restore SNAPSHOT"
+    ;;
+
+  restore)
+    [ $# -eq 2 ] || usage
+    case $2 in
+      --confirm)
+        [ -e "$KEPT" ] || die "nothing is kept aside"
+        rm -rf "${KEPT:?}"
+        echo "deleted the database that was kept aside"
+        ;;
+      --undo)
+        [ -e "$KEPT" ] || die "nothing is kept aside"
+        was_running=no
+        running && was_running=yes
+        stop
+        rm -rf "${DIR:?}"
+        mv "$KEPT" "$DIR"
+        [ "$was_running" = no ] || start
+        echo "put back the database you had before the restore"
+        ;;
+      --*) usage ;;
+      *)
+        from=$(snapshot_cluster "$2")
+        need_version "$from" > /dev/null
+        [ ! -e "$KEPT" ] ||
+          die "a database from an earlier restore is still kept aside" "end that one first, with: team-box-db restore --confirm, or --undo"
+        was_running=no
+        running && was_running=yes
+        stop
+        rm -rf "$DIR.new"
+        mkdir -p "$(dirname "$DIR")"
+        copy_cluster "$from" "$DIR.new"
+        had=no
+        if [ -e "$DIR" ]; then
+          mv "$DIR" "$KEPT"
+          had=yes
+        fi
+        mv "$DIR.new" "$DIR"
+        echo "your database is as it was in the snapshot $(basename "$2")"
+        if [ "$was_running" = yes ]; then
+          start
+          echo "it is running again"
+        else
+          echo "it is not running; start it with: team-box-db enable"
+        fi
+        if [ "$had" = yes ]; then
+          echo "the database it replaced is kept aside. Look, then run one of:"
+          echo "  team-box-db restore --confirm    the restore is right; delete what was kept"
+          echo "  team-box-db restore --undo       the restore is wrong; put back what was kept"
+        fi
+        ;;
+    esac
+    ;;
+
+  extract)
+    [ $# -eq 3 ] || usage
+    from=$(snapshot_cluster "$2")
+    version=$(need_version "$from")
+    database=$3
+    out=$PWD/$database.$(basename "$2").sql
+    [ ! -e "$out" ] || die "$out already exists" "move it away, or run this from another folder"
+    # In /tmp, which is on disk and which backups and snapshots never hold.
+    work=$(mktemp -d /tmp/team-box-db.XXXXXX)
+    bin=$(programs "$version")
+    cleanup() {
+      "$bin/pg_ctl" -D "$work/cluster" -m immediate -w stop > /dev/null 2>&1 || true
+      rm -rf "${work:?}"
+    }
+    trap cleanup EXIT
+    copy_cluster "$from" "$work/cluster"
+    # A second cluster, beside yours: its own socket, in the work folder, and
+    # no network address. Your own database is not touched.
+    "$bin/pg_ctl" -D "$work/cluster" -l "$work/log" -t 600 -w \
+      -o "-k $work -c listen_addresses= -c shared_buffers=32MB" start > /dev/null || {
+      tail -n 20 "$work/log" >&2 || true
+      die "the copy of the snapshot's database did not start" "the reason is above"
+    }
+    if ! "$bin/pg_dump" -h "$work" -d "$database" --no-owner -f "$out" 2> "$work/error"; then
+      rm -f "$out"
+      cat "$work/error" >&2
+      die "the database '$database' could not be written out" \
+        "the snapshot holds these: $("$bin/psql" -h "$work" -d postgres -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate" | tr '\n' ' ')"
+    fi
+    echo "wrote the database '$database', as it was in the snapshot $(basename "$2"), to $out"
+    echo "to load it beside the one you have now:"
+    echo "  createdb ${database}_restored && psql -q -d ${database}_restored -f $(printf '%q' "$out")"
+    ;;
+
+  *) usage ;;
+esac

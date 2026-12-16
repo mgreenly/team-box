@@ -1,0 +1,27 @@
+#!/bin/bash
+# PostgreSQL for each person to run a cluster of their own: the programs from
+# Debian, with no cluster made and none running; the command a person turns
+# theirs on with; the service that runs it, on for nobody; and where psql
+# finds a person's own socket.
+
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# Debian's package makes a cluster named main, run by the system, unless it
+# is told not to before it is installed.
+apt-get -q -y install postgresql-common
+install -d /etc/postgresql-common/createcluster.d
+echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/team-box.conf
+apt-get -q -y install postgresql postgresql-client
+[ -z "$(pg_lsclusters --no-header)" ] || { echo "a system-wide PostgreSQL cluster was made"; exit 1; }
+
+install -m 755 /opt/team-box/postgres/team-box-db /usr/local/bin/team-box-db
+install -m 644 /opt/team-box/postgres/team-box-postgres.service /etc/systemd/user/team-box-postgres.service
+
+# psql with nothing after it reaches the person's own cluster: for a sign-in
+# and a command run over SSH, and for the services and timers a person runs.
+install -m 644 /opt/team-box/postgres/pam-env.conf /etc/team-box/postgres-env.conf
+grep -q team-box /etc/pam.d/sshd ||
+  echo "session optional pam_env.so conffile=/etc/team-box/postgres-env.conf readenv=0 # team-box" >> /etc/pam.d/sshd
+install -d /etc/environment.d
+install -m 644 /opt/team-box/postgres/environment.conf /etc/environment.d/60-team-box-postgres.conf

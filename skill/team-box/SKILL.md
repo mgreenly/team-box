@@ -1,6 +1,6 @@
 ---
 name: team-box
-description: Look after my own home, and the team's shared folder, on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, in their home or in the team folder /srv/team, asks how much space they use or what their quota is, wants a folder left out of backups, asks why a program was ended or is slow, how much memory or how many cores they may use, how to keep a job running or schedule one, wants to sign in from another computer or to add, list or remove an SSH key, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
+description: Look after my own home, and the team's shared folder, on this shared computer. Use when the user asks about snapshots or backups of their files, wants a deleted or changed file or folder back, in their home or in the team folder /srv/team, asks how much space they use or what their quota is, wants a folder left out of backups, asks why a program was ended or is slow, how much memory or how many cores they may use, how to keep a job running or schedule one, asks for a database, PostgreSQL or psql, wants their own database turned on or off, to connect to it, to get it or one database in it back from a snapshot, or to delete it, wants to sign in from another computer or to add, list or remove an SSH key, or asks for something only the admin can do, such as a new account, a bigger quota, or a new invite after losing their SSH key.
 ---
 
 # My home on this computer
@@ -9,6 +9,8 @@ This computer is shared. Each person has a home folder, and the computer keeps t
 
 - **Snapshots**, on this computer. One is taken every hour. They are kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. You can read your own, and only your own.
 - **Backups**, away from this computer. One is made every hour from the snapshot. Only the admin can restore from them.
+
+A person can also turn on a database of their own, which lives in their home and is kept the same way. See "My own database".
 
 Everything below runs as the user, with no `sudo`. If a step seems to need `sudo`, stop: it is the admin's to do. See the last section.
 
@@ -122,6 +124,114 @@ systemd-run --user --on-calendar=daily --unit=nightly-report /home/$USER/bin/rep
 systemctl --user list-timers
 ```
 
+## My own database
+
+Each person can have a PostgreSQL server of their own. **Nobody has one until they turn it on**, and turning it on needs no admin. It is theirs alone: they are its superuser and make and drop databases in it freely, and nobody else on this computer can connect to it or see its files. It listens on no network address.
+
+One command does everything, as the user, with no `sudo`. Start here:
+
+```sh
+team-box-db status
+```
+
+It says whether they have one, whether it runs, whether it starts at boot, and the space it takes.
+
+### Turn it on
+
+```sh
+team-box-db enable
+```
+
+The first time, this makes the server's data, in `~/.local/share/team-box/postgres`, with one database in it named after the user. Every time, it starts the server and sets it to start whenever this computer does. It keeps running after the user signs out.
+
+Before turning it on for someone who has none, say what it costs: it runs all the time and takes 20–40 MB of their memory when idle, and its data counts against their quota. Then do it; it is their decision and nobody else's.
+
+### Connect
+
+```sh
+psql
+```
+
+With nothing after it, `psql` connects to the user's own server, as them, to the database with their name. No password, host or port is needed. The same holds for `createdb`, `dropdb`, `pg_dump` and any program built on PostgreSQL's library:
+
+```sh
+createdb shop
+psql -d shop -c 'select 1'
+```
+
+A program that wants a connection address can use `postgresql:///shop`.
+
+This works because `PGHOST` names the folder that holds the server's socket, `/run/user/<their number>/postgresql`. If `psql` cannot find the socket, either the server is not running (`team-box-db status`) or `PGHOST` is not set where the command ran. Set it with:
+
+```sh
+export PGHOST=$XDG_RUNTIME_DIR/postgresql
+```
+
+To use it from the user's own computer, forward its socket through SSH; that is the only way in from outside. On their computer, with their number from `id -u` on this one:
+
+```sh
+ssh -N -L 5433:/run/user/1001/postgresql/.s.PGSQL.5432 alex@this-computer
+```
+
+While that runs, `psql -h localhost -p 5433 -U alex` on their computer reaches it, with no password.
+
+The server's log is read with `journalctl --user -u team-box-postgres -n 50`.
+
+Its settings are in `~/.local/share/team-box/postgres/postgresql.conf`, the user's to change. It starts with a small memory setting, `shared_buffers = 32MB`, so that everyone's fits; a large database that is slow may want more. A change takes effect after `team-box-db disable` and `team-box-db enable`. Two things cannot be changed there: where the socket is, and that no network address is used.
+
+### Turn it off
+
+```sh
+team-box-db disable
+```
+
+This stops the server and stops it starting at boot. All the data is kept, and `team-box-db enable` brings it back as it was. Turn it off when it is not needed: a stopped one takes no memory.
+
+### Get it back from a snapshot
+
+The hourly snapshots and backups of the home hold the database with everything else, and nothing has to be done for that. A database is not restored like a file, though. Never copy files out of a snapshot into the server's folder: three things must hold, and the command sees to all of them.
+
+- The server is stopped while its folder is replaced.
+- The folder comes whole from one snapshot, never some files from one and some from another.
+- The PostgreSQL major version is the one that made it.
+
+Find the snapshot first; the names are the ones under "List my snapshots":
+
+```sh
+ls -d /data/snapshots/$USER/*/.local/share/team-box/postgres
+```
+
+**Everything, as it was then.** Every database in the server goes back to that snapshot, and what was written since is no longer in it:
+
+```sh
+team-box-db restore alex.20260131T1400
+```
+
+The server it replaced is kept aside. Have the user look, then run exactly one of these:
+
+```sh
+team-box-db restore --confirm    # the restore is right: delete what was kept aside
+team-box-db restore --undo       # the restore is wrong: put back what was kept aside
+```
+
+**One database, with the rest left alone.** This writes that database, as it was in the snapshot, to a file in the current folder, and does not touch the running server:
+
+```sh
+team-box-db extract alex.20260131T1400 shop
+```
+
+It prints the file's name and the command that loads it into a new database beside the current one, such as `shop_restored`. Let the user compare the two, and copy across or rename what they need. Prefer this to a whole restore whenever only one database, table or row is wanted.
+
+Older than the oldest snapshot: the admin restores the whole home from the backups, and the database goes back with it.
+
+### Delete it
+
+```sh
+team-box-db destroy --yes
+```
+
+This stops the server and deletes every database in it. Run it only when the user has said, in words, that they want all of it gone; `team-box-db disable` is what they want if they only mean to stop it. The snapshots made so far still hold it for up to 8 weeks, so `team-box-db restore` can bring it back, and for the same reason its space stays counted against the quota until they age out.
+
 ## Sign in from another computer
 
 Each computer the user connects from has its own key. The keys that may sign in as them are the lines of `~/.ssh/authorized_keys`, one public key a line, and that file is theirs to change. Nothing else is read.
@@ -159,6 +269,7 @@ These need the admin. Tell the user plainly, and say what to ask for:
 - A new account, or admin rights.
 - No working SSH key left: every computer with one is lost or broken. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and every old key stops working. While one key still works, a new computer needs no admin; see above.
 - A bigger quota, or help when the quota is full.
+- A database from a backup older than the oldest snapshot, which comes back only with the whole home; a PostgreSQL extension that is not installed; or a database server shared between people, which this computer does not have.
 - A higher ceiling on memory, swap or cores. It applies to everyone, so say why it is needed.
 - Software that has to be installed for everyone. A program the team wrote can go in `/srv/team/bin` without the admin.
 - Putting the whole team folder back to an earlier point in time. No procedure does it yet; files are copied back from its snapshots, as above.

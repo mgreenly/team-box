@@ -26,7 +26,9 @@ Times are in UTC. There is one backup an hour for the last day, then daily for 1
 
 ## 2. Have the user log out
 
-Programs the user still has running keep seeing the old home. Ask them to log out before the restore and back in after.
+Programs in the user's SSH sessions keep seeing the old home. Ask them to log out before the restore and back in after.
+
+What the user left running in the background is handled by the restore itself: it stops their own services, their database and their scheduled jobs among them, before it swaps the home, and starts them again after. If the user has a database, tell the admin it goes back with the home, to what it held at the chosen backup. A user who wants only their database back, from the last 8 weeks, does that themselves with `team-box-db restore`; the guide in their home explains how.
 
 ## 3. Restore
 

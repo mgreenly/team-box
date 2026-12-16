@@ -1,0 +1,25 @@
+# One person's own PostgreSQL cluster, run by their own systemd. Installed
+# once for everyone and on for nobody: "team-box-db enable" turns it on for
+# the person who runs it. Its socket is in a folder of the person's runtime
+# folder, which only they can open and which is gone when the cluster stops.
+
+[Unit]
+Description=My own PostgreSQL database (team-box-db)
+ConditionPathExists=%h/.local/share/team-box/postgres/PG_VERSION
+
+[Service]
+Type=notify
+RuntimeDirectory=postgresql
+RuntimeDirectoryMode=0700
+ExecStart=/usr/local/bin/team-box-db run
+ExecReload=/bin/kill -HUP $MAINPID
+# Stopping asks PostgreSQL to end its connections and write everything out.
+KillMode=mixed
+KillSignal=SIGINT
+# Recovery after a restore takes as long as it takes.
+TimeoutStartSec=infinity
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

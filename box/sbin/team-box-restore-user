@@ -2,6 +2,10 @@
 # Restore one user's home from the backup to a chosen point in time. The home
 # becomes what it was then: files created since do not survive. The replaced
 # home is kept aside until the admin confirms or undoes the restore.
+#
+# The user's own services, their database among them, are stopped before the
+# home is swapped and started after, here and at an undo, so none of them
+# goes on writing into the home that was replaced.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
@@ -57,10 +61,14 @@ case $action in
   undo)
     old=$(kept)
     [ -n "$old" ] || die "nothing is kept aside for $name"
+    were_running=no
+    services_running "$name" && were_running=yes
+    stop_services "$name"
     mv "$HOMES/$name" "$RESTORING/$name.undone"
     mv "$old" "$HOMES/$name"
     btrfs subvolume delete "$RESTORING/$name.undone" >/dev/null
     apply_quotas
+    [ "$were_running" = no ] || start_services "$name"
     echo "put back the home $name had before the restore"
     ;;
 
@@ -82,14 +90,21 @@ case $action in
       chmod --reference="$HOMES/$name" "$new"
     fi
 
+    were_running=no
+    services_running "$name" && were_running=yes
+    stop_services "$name"
     mv "$HOMES/$name" "$REPLACED/$name.$(date -u +%Y%m%dT%H%M%S)"
     mv "$new" "$HOMES/$name"
     apply_quotas
+    [ "$were_running" = no ] || start_services "$name"
 
     echo "restored $name to the backup taken $taken"
     echo "the home it replaced is kept aside until you confirm or undo"
-    if pgrep -u "$name" >/dev/null; then
-      echo "note: $name has programs running; they still see the old home until $name logs out and in again"
+    if has_database "$name"; then
+      echo "the home holds a database, as it was at that backup; it starts again if it was set to"
+    fi
+    if signed_in "$name"; then
+      echo "note: $name is signed in; the programs in those sessions still see the old home until $name logs out and in again"
     fi
     ;;
 esac

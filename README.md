@@ -17,6 +17,7 @@ Have your agent check out this repo and walk you through the setup.
 - **User resources**: shared, and degrade together
 - **Team folder**: a place for shared team context
 - **Agent tools**: Claude, Codex, Rex, Node, Chrome
+- **Databases**: each user can turn on a PostgreSQL of their own, backed up with their home
 - **Agent skills**: let a user's agent help them, without the admin
 
 ## Why use this repo

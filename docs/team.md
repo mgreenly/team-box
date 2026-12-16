@@ -22,6 +22,7 @@ Rules for the folder everyone on the box shares, what each home starts with, and
 ## The programs
 
 - **From Debian: the compilers (`build-essential`), `git`, `tree` and Chromium**, for an agent's headless browser. No display is installed.
+- **From Debian too: PostgreSQL**, its programs only. Each person runs a cluster of their own with them when they choose to: see [database.md](database.md).
 - **From their vendors' apt repositories: Claude Code (the `latest` channel), Node 26 and Rex.** *Why not Debian's Node:* Debian 13 carries Node 20, a line its makers no longer support.
 - **Codex is its release archive from GitHub**, unpacked whole in `/opt/codex`, with its programs linked in `/usr/local/bin`. *Why:* it has no repository, and it finds its helpers beside the name it was started by. ChatGPT's SSH connection runs `codex` on the computer it signs in to, and fails without it.
 - **Each vendor is checked before anything of theirs is installed.** A signing key is accepted only when its fingerprint is the one written in `team-box-programs`; the Codex archive only when it matches the digest its release publishes. Codex is not pinned to a version, so its check proves the download is what GitHub published, not who made it.

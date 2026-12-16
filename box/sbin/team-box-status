@@ -1,6 +1,7 @@
 #!/bin/bash
 # Show the latest local snapshot and latest backup of each user and of the
-# team folder, and flag any that are overdue, then memory, swap and cores: the system's reserve, the pool, and
+# team folder, and flag any that are overdue, then who has a database of their
+# own and whether it runs, then memory, swap and cores: the system's reserve, the pool, and
 # each person's use, peaks, programs ended and time held back over the last
 # days (7 unless --days says otherwise). Runs are hourly, so anything older
 # than two hours is overdue. Exits 3 when something is overdue.
@@ -81,6 +82,20 @@ if [ -n "$waiting" ]; then
   echo ""
   echo "INVITES"
   printf '%s' "$waiting"
+fi
+
+# Who has a database of their own, and whether it runs. A person turns
+# theirs on and off themselves; nobody has one until they do.
+databases=""
+for name in $(box_users); do
+  has_database "$name" || continue
+  if database_running "$name"; then state=running; else state=stopped; fi
+  databases+=$(printf '%-20s %s' "$name" "$state")$'\n'
+done
+if [ -n "$databases" ]; then
+  echo ""
+  echo "DATABASES"
+  printf '%s' "$databases"
 fi
 
 if systemctl is-failed --quiet team-box-backup.service; then

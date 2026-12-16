@@ -23,8 +23,9 @@ A step runs as root with `bash`, and a step that fails stops the build. The valu
 7. [tmp](tmp): puts `/tmp` and `/var/tmp` on the data volume. Rule: [sharing.md](../../docs/sharing.md).
 8. [settings](settings): writes what the box keeps of how it was set up, and the four figures for swap, memory and cores.
 9. [commands](commands): puts the box's commands, services, timers and sign-in file in place.
-10. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
-11. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
+10. [postgres](postgres): installs PostgreSQL with no cluster of the system's, and the command and service each person runs a cluster of their own with. Rule: [database.md](../../docs/database.md).
+11. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
+12. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
 
 The box restarts here, into that kernel.
 
