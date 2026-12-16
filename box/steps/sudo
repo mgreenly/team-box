@@ -1,0 +1,10 @@
+#!/bin/bash
+# Users have keys and no passwords, so admins use sudo without one. Any user
+# may run the enrol helper, with no arguments; it acts only on its caller.
+
+set -euo pipefail
+
+printf '%s\n' '%sudo ALL=(ALL:ALL) NOPASSWD: ALL' \
+  'ALL ALL=(root) NOPASSWD: /usr/local/sbin/team-box-enrol-helper ""' > /etc/sudoers.d/team-box
+chmod 440 /etc/sudoers.d/team-box
+visudo -c -q

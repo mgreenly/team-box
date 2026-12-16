@@ -1,0 +1,17 @@
+#!/bin/bash
+# /tmp and /var/tmp live on the data volume, in one subvolume with a tenth
+# of its space, so nobody can fill the root disk, and a file in /tmp is not
+# held in memory. The fstab entry for /tmp takes the place of systemd's
+# tmp.mount.
+
+set -euo pipefail
+# DATA_DEVICE
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+
+btrfs subvolume create /data/tmp
+install -d -m 1777 /data/tmp/tmp /data/tmp/var-tmp
+cp -a /var/tmp/. /data/tmp/var-tmp/
+btrfs qgroup limit "$(($(blockdev --getsize64 "$DATA_DEVICE") / 10))" /data/tmp
+echo "/data/tmp/tmp /tmp none bind,x-systemd.requires-mounts-for=/data 0 0" >> /etc/fstab
+echo "/data/tmp/var-tmp /var/tmp none bind,x-systemd.requires-mounts-for=/data 0 0" >> /etc/fstab

@@ -1,0 +1,12 @@
+#!/bin/bash
+# The box's own files put in place: its commands, its services and timers,
+# what backups leave out, and what every sign-in reads. None is turned on
+# here.
+
+set -euo pipefail
+
+install -m 644 /opt/team-box/etc/excludes /etc/team-box/excludes
+install -m 644 /opt/team-box/etc/profile.sh /etc/profile.d/team-box.sh
+install -m 755 /opt/team-box/sbin/* /usr/local/sbin/
+install -m 644 /opt/team-box/systemd/* /etc/systemd/system/
+systemctl daemon-reload

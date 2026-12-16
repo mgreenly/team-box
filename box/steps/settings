@@ -1,0 +1,31 @@
+#!/bin/bash
+# What the box keeps of how it was set up: its name and disks in
+# /etc/team-box/config, the four figures for swap, memory and cores in
+# /etc/team-box/limits, and the folders its commands write to.
+
+set -euo pipefail
+# The values setup gave the build.
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+
+install -d -m 755 /etc/team-box /var/lib/team-box /var/lib/team-box/usage
+install -d -m 700 /var/lib/team-box/system /var/lib/team-box/record
+cat > /etc/team-box/config <<END
+DEPLOYMENT='$DEPLOYMENT'
+DEFAULT_QUOTA='$DEFAULT_QUOTA'
+VERSION='$VERSION'
+DATA_DEVICE='$DATA_DEVICE'
+DATA_IOPS='$DATA_IOPS'
+DATA_THROUGHPUT='$DATA_THROUGHPUT'
+SWAP_DEVICE='$SWAP_DEVICE'
+END
+cat > /etc/team-box/limits <<END
+# The size of the swap area, and the most swap, memory and cores one person
+# can have. Each is a number of GB (cores for user_cores) or "recommended",
+# which follows the machine's size. Change them with team-box-limits.
+swap=$SWAP
+user_swap=$USER_SWAP
+user_memory=$USER_MEMORY
+user_cores=$USER_CORES
+END
+touch /etc/team-box/quotas

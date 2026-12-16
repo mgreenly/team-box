@@ -1,0 +1,17 @@
+#!/bin/bash
+# Everything that runs by itself is turned on: the hourly snapshots and
+# backups, the usage figures, the ending of invites, the hourly record and
+# the daily update of the programs. sshd is restarted to read the sign-in
+# rules. btrbk's own timer is off, since the backup run starts btrbk.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+write_btrbk_conf
+sync_invites
+systemctl daemon-reload
+systemctl disable --now btrbk.timer 2>/dev/null || true
+systemctl restart ssh
+systemctl enable team-box-invites.service
+systemctl enable --now team-box-backup.timer team-box-usage.timer team-box-invites.timer team-box-record.timer \
+  team-box-programs.timer

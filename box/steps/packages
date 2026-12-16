@@ -1,0 +1,12 @@
+#!/bin/bash
+# The packages the box itself runs on, and the ones installed for people to
+# use that Debian has. All from Debian main. The generic kernel is installed
+# here; the kernel step makes it the one that boots.
+
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+arch=$(dpkg --print-architecture)
+apt-get -q update
+apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch" \
+  acl git build-essential chromium curl ca-certificates gpg tree unattended-upgrades

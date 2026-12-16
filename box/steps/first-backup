@@ -1,0 +1,8 @@
+#!/bin/bash
+# The first snapshot and backup of everything, and the first hourly record,
+# so the box is protected from the moment it reports ready.
+
+set -euo pipefail
+
+team-box-backup
+team-box-record

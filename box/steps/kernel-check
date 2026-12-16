@@ -1,0 +1,9 @@
+#!/bin/bash
+# The restart booted the generic kernel, with the compressed swap cache on.
+
+set -euo pipefail
+
+case $(uname -r) in
+  *cloud*) echo "the box booted the cloud kernel again, not the generic one"; exit 1 ;;
+esac
+[ "$(cat /sys/module/zswap/parameters/enabled)" = Y ] || { echo "the compressed swap cache is not on"; exit 1; }

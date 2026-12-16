@@ -1,0 +1,8 @@
+#!/bin/bash
+# The root disk is the size the template asked for, 20 GB. The image's own
+# 8 GB would fill up with the programs the box installs.
+
+set -euo pipefail
+
+[ "$(df --output=size -BG / | tail -n 1 | tr -dc 0-9)" -ge 15 ] ||
+  { echo "the root disk is smaller than the template asked for"; exit 1; }

@@ -1,0 +1,14 @@
+#!/bin/bash
+# The team folder's place: a subvolume of its own beside the homes, mounted
+# at /srv/team. Who owns it and what it starts with wait for the team-folder
+# step, or for the restore, which knows what it held.
+
+set -euo pipefail
+# DATA_DEVICE
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+
+uuid=$(blkid -o value -s UUID "$DATA_DEVICE")
+btrfs subvolume create /data/team
+mkdir -p /srv/team
+echo "UUID=$uuid /srv/team btrfs noatime,subvol=team 0 0" >> /etc/fstab

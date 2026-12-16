@@ -15,6 +15,8 @@ Rules for this repo, with their reasons, and how to change it.
 ## Changing this repo
 
 - Check scripts with `shellcheck -x` and templates with `cfn-lint`.
+- After changing a step of the build or their order, run `bash box/provision check`. It reads the plan, [box/steps/README.md](../box/steps/README.md), and says what is wrong with it. The build makes the same check before its first step.
+- A step sets up one thing and is named for it, with no number in the name: the order is the plan's alone. It opens with a comment saying what it sets up. A new decision about the box gets a step of its own.
 - Test against a real AWS account, under a deployment name of your own, and destroy everything afterwards, failed runs included. `scripts/verify` is the test of a box.
 - The join block has not yet been followed end to end by a user's agent. `scripts/verify` enrols a key by password from Linux, but the block's own macOS and Linux steps are untested as written, and its Windows PowerShell commands have not been run on Windows. Test each when a machine is at hand, and say here once it has been.
 - Run `tools/check-push` before every push. It takes a private file of words that must never appear, such as your test account's id; keep that file outside the repo.

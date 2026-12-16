@@ -1,0 +1,22 @@
+#!/bin/bash
+# The whole box, looked at once more before it reports ready: the mounts,
+# the team folder, swap, the limits and the backup secret. The limits and the
+# status are printed into the build's log.
+
+set -euo pipefail
+
+findmnt -n /home >/dev/null
+[ "$(findmnt -n -o FSTYPE /srv/team)" = btrfs ] || { echo "the team folder is not on the data volume"; exit 1; }
+[ "$(stat -c '%U:%G %a' /srv/team)" = "team:team 2770" ] || { echo "the team folder has the wrong owner or permissions"; exit 1; }
+for dir in /tmp /var/tmp; do
+  [ "$(findmnt -n -o FSTYPE "$dir")" = btrfs ] || { echo "$dir is not on the data volume"; exit 1; }
+  [ "$(stat -c %a "$dir")" = 1777 ] || { echo "$dir has the wrong permissions"; exit 1; }
+done
+swapon --show=NAME --noheadings | grep -q . || { echo "no swap is in use"; exit 1; }
+[ -s /etc/systemd/system/user-.slice.d/team-box.conf ] || { echo "the limits were not written"; exit 1; }
+! dpkg -s systemd-oomd >/dev/null 2>&1 || { echo "systemd-oomd is installed"; exit 1; }
+[ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
+systemctl is-active --quiet team-box-backup.timer
+team-box-limits show
+team-box-status
+echo "ready"

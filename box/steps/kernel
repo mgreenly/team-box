@@ -1,0 +1,17 @@
+#!/bin/bash
+# Debian's cloud kernel is built without zswap, the compressed cache in front
+# of swap. The generic kernel of the same version has it, off by default. The
+# cloud kernel is removed so the generic one is the only one to boot, now and
+# after updates, and zswap is turned on. The restart that follows boots it.
+
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+arch=$(dpkg --print-architecture)
+echo 'linux-base linux-base/removing-running-kernel boolean false' | debconf-set-selections
+cloud=$(dpkg-query -W -f '${Package} ${Status}\n' 'linux-image-*cloud*' 2>/dev/null | awk '/ installed$/ { print $1 }')
+# shellcheck disable=SC2086
+[ -z "$cloud" ] || apt-get -q -y purge $cloud
+echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT zswap.enabled=1"' > /etc/default/grub.d/90-team-box.cfg
+update-grub
+ls /boot/vmlinuz-*"-$arch" >/dev/null

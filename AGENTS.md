@@ -22,10 +22,11 @@ Helping an admin: read [docs/working.md](docs/working.md) first, then the proced
 | Proof that backup and restore work | [procedures/verify.md](procedures/verify.md) |
 | To destroy the machine, or everything | [procedures/teardown.md](procedures/teardown.md) |
 
-Everything else, in `docs/`:
+Everything else, in `docs/` but for the plan of a build:
 
 - [docs/design.md](docs/design.md): what a box is, how the machine is shared, and how homes are protected.
 - [docs/layout.md](docs/layout.md): where everything is, in this repo and on the box, and how a build goes.
+- [box/steps/README.md](box/steps/README.md): the plan of a build: every step in order, each a small script that sets up one thing.
 - [docs/repo.md](docs/repo.md): rules for this repo, and how to change it. Read it before changing anything here.
 - [docs/aws.md](docs/aws.md): rules for the AWS side.
 - [docs/box.md](docs/box.md): rules for the machine, its disks, homes and backups.

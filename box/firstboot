@@ -3,6 +3,7 @@
 # more after the one reboot that first boot needs. Builds the box with
 # provision in two parts and reports to the address setup is waiting on.
 #
+# What each part does is the plan, steps/README.md, which provision runs.
 # Part one installs the packages and Debian's generic kernel, which has the
 # compressed swap cache the cloud kernel lacks, and prepares the data volume.
 # The box then reboots into that kernel, and team-box-firstboot.service runs

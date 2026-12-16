@@ -1,0 +1,9 @@
+#!/bin/bash
+# The first install of the programs that do not come from Debian, by the same
+# run that updates them daily. A vendor's outage must not fail the build: the
+# daily run tries again, and status says so until it has worked.
+
+set -euo pipefail
+
+systemctl start team-box-programs.service ||
+  echo "not every program could be installed; the daily run tries again, and status reports it"

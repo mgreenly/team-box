@@ -1,0 +1,10 @@
+#!/bin/bash
+# Only root may reach the instance metadata address, for good. The rule
+# itself, /etc/team-box/metadata.nft, was written by cloud-init before any
+# account existed; this makes it the firewall's whole ruleset at every boot.
+
+set -euo pipefail
+
+printf '%s\n' '#!/usr/sbin/nft -f' 'flush ruleset' 'include "/etc/team-box/metadata.nft"' > /etc/nftables.conf
+systemctl enable nftables
+systemctl restart nftables

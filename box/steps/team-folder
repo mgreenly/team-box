@@ -1,0 +1,16 @@
+#!/bin/bash
+# The team folder: the account and group that own it, its permissions, the
+# files it starts with, and the folder for its snapshots. A fresh build
+# only: a restore brings the folder back as it was.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+# MODE
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+[ "$MODE" = fresh ] || { echo "left out: this build is a restore"; exit 0; }
+
+make_team_account
+team_permissions
+seed_team
+make_snapshot_dir "$TEAM_NAME"

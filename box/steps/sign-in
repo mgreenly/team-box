@@ -1,0 +1,17 @@
+#!/bin/bash
+# SSH is by key, root cannot sign in, and keys are read from one file in each
+# home. A password is accepted only for a user in the group
+# team-box-invited, by the fixed rule in etc/sshd-invites.conf. sshd reads
+# both at its next restart, in the services step.
+
+set -euo pipefail
+
+cat > /etc/ssh/sshd_config.d/team-box.conf <<END
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AuthorizedKeysFile .ssh/authorized_keys
+END
+install -m 644 /opt/team-box/etc/sshd-invites.conf /etc/ssh/sshd_config.d/team-box-invites.conf
+groupadd --system team-box-invited
+sshd -t

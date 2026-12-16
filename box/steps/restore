@@ -1,0 +1,14 @@
+#!/bin/bash
+# The users, their homes and the team folder brought back from the backup,
+# by /opt/team-box/restore-box. A restore only.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+# MODE
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+[ "$MODE" = restore ] || { echo "left out: this build is not a restore"; exit 0; }
+load_backup_env
+
+restic cat config >/dev/null || die "the backup repository cannot be opened"
+bash /opt/team-box/restore-box

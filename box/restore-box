@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run by provision in restore mode. Recreates the users exactly as the last
+# Run by the restore step of a build. Recreates the users exactly as the last
 # system backup recorded them, puts the SSH host keys back, and restores every
 # home and the team folder from their latest backups.
 

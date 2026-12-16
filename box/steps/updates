@@ -1,0 +1,12 @@
+#!/bin/bash
+# Debian's security updates, applied every day. The image already does this;
+# it is written here so it does not depend on the image. Never a restart: a
+# new kernel waits, and sign-in and status say so until an admin restarts.
+
+set -euo pipefail
+
+printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
+  'Unattended-Upgrade::Automatic-Reboot "false";' > /etc/apt/apt.conf.d/90team-box
+
+systemctl is-active --quiet apt-daily.timer apt-daily-upgrade.timer ||
+  { echo "Debian's daily updates are not on"; exit 1; }

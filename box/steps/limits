@@ -1,0 +1,8 @@
+#!/bin/bash
+# The limits, the swap area and the disk model are set at every boot, before
+# anyone can sign in, by team-box-limits from the figures in
+# /etc/team-box/limits. This turns that on; the restart is its first run.
+
+set -euo pipefail
+
+systemctl enable team-box-limits.service

@@ -1,0 +1,41 @@
+#!/bin/bash
+# The data volume: btrfs with simple quotas, mounted at /data, with the
+# subvolume that holds every home mounted at /home. Refuses a volume that
+# already holds a filesystem.
+
+set -euo pipefail
+# DATA_DEVICE, SWAP_DEVICE
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+
+wait_for() {
+  for _ in $(seq 120); do
+    [ -b "$1" ] && return 0
+    sleep 5
+  done
+  echo "the $2 never appeared"
+  exit 1
+}
+
+wait_for "$DATA_DEVICE" "data volume"
+wait_for "$SWAP_DEVICE" "swap disk"
+if [ -n "$(blkid -o value -s TYPE "$DATA_DEVICE" || true)" ]; then
+  echo "the data volume already holds a filesystem; refusing to format it"
+  exit 1
+fi
+if [ -n "$(ls -A /home)" ]; then
+  echo "/home is not empty; mounting over it would hide what is there"
+  exit 1
+fi
+# Simple quotas are turned on here because they only count what is written
+# afterwards.
+mkfs.btrfs -q -L team-box -O squota "$DATA_DEVICE"
+uuid=$(blkid -o value -s UUID "$DATA_DEVICE")
+mkdir -p /data
+# No nofail: a missing data volume must stop the boot.
+echo "UUID=$uuid /data btrfs noatime 0 0" >> /etc/fstab
+mount /data
+btrfs subvolume create /data/home
+echo "UUID=$uuid /home btrfs noatime,subvol=home 0 0" >> /etc/fstab
+mkdir -p /data/snapshots /data/replaced /data/restoring
+chmod 700 /data/replaced /data/restoring

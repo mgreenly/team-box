@@ -1,0 +1,13 @@
+#!/bin/bash
+# The first admin, made like every other user, with the key setup was given.
+# Left out when setup named none, or when a restore already brought them
+# back.
+
+set -euo pipefail
+# ADMIN_USER, ADMIN_KEY
+# shellcheck disable=SC1091
+. /etc/team-box/provision.env
+
+if [ -n "$ADMIN_USER" ] && ! id -u "$ADMIN_USER" >/dev/null 2>&1; then
+  team-box-add-user --admin "$ADMIN_USER" "$ADMIN_KEY"
+fi
