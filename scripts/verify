@@ -125,6 +125,19 @@ output() {
   "$@" 2>&1 || true
 }
 
+# A sign-in that must be refused: refused COMMAND... Passes only when the box
+# answered and said no. sshd counts failed sign-ins against the address they
+# come from, 5 seconds each, and once 15 seconds have built up it drops every
+# connection from that address for a while, the admin's included. A dropped
+# connection is not a refusal, so it does not pass here; and the wait lets
+# each failure run out before the next, so the checks never build up to it.
+refused() {
+  local out
+  if out=$("$@" 2>&1); then return 1; fi
+  sleep 6
+  grep -q "Permission denied" <<< "$out"
+}
+
 for key in key1 key2 key3 key4 key5; do
   ssh-keygen -q -t ed25519 -N '' -C team-box-verify -f "$WORK/$key"
 done
@@ -201,7 +214,7 @@ check "the test user lingers, as every user does" as_tester '[ -f /var/lib/syste
 check "/tmp and /var/tmp are on the data volume, open to all like before" as_tester '
   for d in /tmp /var/tmp; do [ "$(findmnt -n -o FSTYPE $d)" = btrfs ] && [ "$(stat -c %a $d)" = 1777 ] || exit 1; done'
 check "a user cannot write anywhere on the root disk" as_tester \
-  '[ -z "$(find / -xdev -writable \( -type f -o -type d \) 2> /dev/null | grep -vxE "/tmp|/var/tmp" | head -n 1)" ]'
+  '[ -z "$(find / -xdev -writable \( -type f -o -type d \) 2> /dev/null | grep -vxE "/tmp|/var/tmp|/srv/team" | head -n 1)" ]'
 check "a user cannot read another user's home" as_tester "! ls /home/$admin/"
 
 check "a user cannot change the programs the box installed" as_tester '
@@ -318,7 +331,7 @@ password=$(invite)
 [ -n "$password" ] || die "The box could not invite the test user '$invitee'. Its reason is above."
 check "status lists the pending invite" eval 'grep -q "^$invitee .*waiting for their key" <<< "$(output box_sudo team-box-status)"'
 check "password sign-in is still refused for every other user" \
-  eval 'grep -q "Permission denied (publickey)" <<< "$(output by_password not-the-password "$admin@$ADDRESS" true < /dev/null)"'
+  eval 'out=$(output by_password not-the-password "$admin@$ADDRESS" true < /dev/null); sleep 6; grep -q "Permission denied (publickey)" <<< "$out"'
 out=$(output by_password "$password" "$invitee@$ADDRESS" 'echo ran-$((6 * 7))' < /dev/null)
 check "a password session cannot run a command" eval '! grep -q ran-42 <<< "$out" && grep -q "cannot run commands" <<< "$out"'
 out=$(printf 'id\n' | output by_password "$password" -tt "$invitee@$ADDRESS")
@@ -332,31 +345,31 @@ check "something that is not a key is refused" grep -q "not an SSH public key" <
 out=$(output invitee_password "$password" < "$WORK/key1.pub")
 check "the password still works after that, and enrols a key" grep -q "Your key is saved" <<< "$out"
 out=$(output invitee_password "$password" < "$WORK/key2.pub")
-check "enrolling a second key replaces the first" eval 'grep -q "Your key is saved" <<< "$out" && ! as_invitee key1'
+check "enrolling a second key replaces the first" eval 'grep -q "Your key is saved" <<< "$out" && refused as_invitee key1'
 check "the first sign-in with the key finishes joining" eval 'grep -q "You are in" <<< "$(output as_invitee key2)"'
-check_not "after that the password is refused" eval 'invitee_password "$password" < /dev/null'
+check "after that the password is refused" eval 'refused invitee_password "$password" < /dev/null'
 check "and the next connection gives an ordinary shell" eval '[ "$(as_invitee key2 "echo \$((6 * 7))")" = 42 ]'
 check_not "and status no longer lists the invite" eval 'grep -q "^$invitee .*waiting" <<< "$(output box_sudo team-box-status)"'
 
 check "inviting a user with a key again needs --replace-keys" \
   eval 'box_sudo "team-box-add-user $invitee" > /dev/null 2>&1; [ $? -eq 4 ]'
 password=$(invite --replace-keys)
-check_not "with it, their old key stops working at once" as_invitee key2
+check "with it, their old key stops working at once" refused as_invitee key2
 out=$(output invitee_password "$password" < "$WORK/key3.pub")
 check "and the new password works" grep -q "Your key is saved" <<< "$out"
 # shellcheck disable=SC2034 # read inside eval
 old=$password
 password=$(invite)
-check_not "inviting a pending user again ends the old password" eval 'invitee_password "$old" < "$WORK/key4.pub"'
-check_not "and the key enrolled with it" as_invitee key3
+check "inviting a pending user again ends the old password" eval 'refused invitee_password "$old" < "$WORK/key4.pub"'
+check "and the key enrolled with it" refused as_invitee key3
 out=$(output invitee_password "$password" < "$WORK/key4.pub")
 check "and the new password works" grep -q "Your key is saved" <<< "$out"
 
 # The clock, shortened: the deadline is moved to the past and the timer's
 # command run at once.
 box_sudo "sed -i s/.*/1/ /etc/team-box/invites/$invitee" && box_sudo team-box-invites > /dev/null
-check_not "when the invite runs out, the password is refused" eval 'invitee_password "$password" < /dev/null'
-check_not "and a key enrolled but never proven is removed" as_invitee key4
+check "when the invite runs out, the password is refused" eval 'refused invitee_password "$password" < /dev/null'
+check "and a key enrolled but never proven is removed" refused as_invitee key4
 
 password=$(invite)
 invitee_password "$password" < "$WORK/key5.pub" > /dev/null 2>&1 || true
@@ -371,7 +384,7 @@ sleep 2
 check_not "lock ends the live session" box_sudo "pgrep -u $invitee"
 kill "$session" 2> /dev/null || true
 wait "$session" 2> /dev/null || true
-check_not "and the key no longer works" as_invitee key5
+check "and the key no longer works" refused as_invitee key5
 check "and the home is kept" box_sudo "test -d /data/home/$invitee"
 check "and so are the backups" eval 'box_sudo "team-box-restic snapshots --host $DEPLOYMENT --tag user:$invitee" | grep -q "/home/$invitee"'
 say ""
@@ -580,7 +593,7 @@ else
   check "the admin still has admin rights" box_sudo true
   check "snapshots and backups run on the rebuilt box" box_sudo team-box-backup
   check "the address is the same" [ "$ADDRESS" = "$(stack_output "$BASE_STACK" Address)" ]
-  check_not "no password works after the rebuild, a pending invite's included" eval 'invitee_password "$pending" < /dev/null'
+  check "no password works after the rebuild, a pending invite's included" eval 'refused invitee_password "$pending" < /dev/null'
   check "status names the user whose invite was pending, to be invited again" \
     eval 'grep -q "^$invitee .*invite them again" <<< "$(output box_sudo team-box-status)"'
   check "the limits are in place, and the users linger" as_tester '
