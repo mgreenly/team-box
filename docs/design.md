@@ -4,6 +4,8 @@ What gets built, how the machine is shared between its users, and how each home 
 
 One Debian 13 machine in its own small network, reached by SSH only, with a fixed address. Every user's home is its own btrfs subvolume on a separate encrypted data volume, and so is `/srv/team`, the one folder every user shares. The box installs the programs people and their agents connect with, and keeps them up to date. [team.md](team.md) has both.
 
+Debian's security updates are applied every day. The box never restarts by itself, so when an update needs a restart, everyone is told at sign-in until an admin restarts it. [box.md](box.md) has the rule.
+
 The machine is shared. Some of its memory is reserved for the system, and the system has priority on the cores and disk, so no user can take what the box itself needs. Everything else is one pool that all users share, admins included, with a ceiling on what any one of them can take: the most memory, swap and cores one person can have. A ceiling reserves nothing; it is there so one person's runaway program costs that person and nobody else. Swap is on a disk of its own, with a compressed cache in memory in front of it, so the memory of idle programs makes room for people who are working.
 
 Sharing is offered because it is almost always cheaper to make one shared machine bigger than to size a machine so every user has a guaranteed part; machine sizes come in large steps, and when a box moves to the next one everyone on it gets the whole step; and many users are idle much of the time, so what they are not using is there for whoever is working.
