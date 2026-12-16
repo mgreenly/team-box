@@ -282,6 +282,22 @@ check "the services Rex ships for all users are masked" as_tester '
     [ "$(systemctl is-enabled $u 2>/dev/null)" = masked ] || exit 1; done'
 say ""
 
+say "Updates"
+check "Debian's security updates are applied daily, and never restart the box" as_tester '
+  systemctl is-active --quiet apt-daily.timer apt-daily-upgrade.timer &&
+  apt-config dump | grep -qxF "APT::Periodic::Unattended-Upgrade \"1\";" &&
+  apt-config dump | grep -qxF "Unattended-Upgrade::Automatic-Reboot \"false\";"'
+# The file Debian makes when it installs a kernel. Made here only when it is
+# not there, and then removed again.
+waiting=$(box_sudo "sh -c '[ -e /run/reboot-required ] && echo yes || { touch /run/reboot-required; echo no; }'")
+check "while a kernel update waits, an admin is told at sign-in how to restart" eval \
+  'box_ssh "$admin" "bash -lic true" 2>&1 | grep -q "sudo reboot"'
+check "and a user who is not an admin is told to ask one" eval \
+  'as_tester "bash -lic true" 2>&1 | grep -q "Ask an admin"'
+check "and status says so" eval 'grep -q "need a restart" <<< "$(output box_sudo team-box-status)"'
+[ "$waiting" = yes ] || box_sudo "rm -f /run/reboot-required"
+say ""
+
 # ------------------------------------------------------------------ proof 2
 
 say "Proof 2: a user's home is restored from the backup to a point before a change"

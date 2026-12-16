@@ -34,7 +34,12 @@ first() {
   arch=$(dpkg --print-architecture)
   apt-get -q update
   apt-get -q -y install btrfs-progs btrbk restic nftables pwgen "linux-image-$arch" \
-    acl git build-essential chromium curl ca-certificates gpg tree
+    acl git build-essential chromium curl ca-certificates gpg tree unattended-upgrades
+  # Debian's security updates, applied daily. The image already does this;
+  # written here so it does not depend on the image. Never a restart: a new
+  # kernel waits, and sign-in and status say so until an admin restarts.
+  printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
+    'Unattended-Upgrade::Automatic-Reboot "false";' > /etc/apt/apt.conf.d/90team-box
 
   step "metadata firewall"
   # Only root may reach the instance metadata address, for good.
@@ -214,6 +219,7 @@ EOF
   [ -s /etc/systemd/system/user-.slice.d/team-box.conf ] || { echo "the limits were not written"; exit 1; }
   ! dpkg -s systemd-oomd >/dev/null 2>&1 || { echo "systemd-oomd is installed"; exit 1; }
   [ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
+  systemctl is-active --quiet apt-daily.timer apt-daily-upgrade.timer || { echo "Debian's daily updates are not on"; exit 1; }
   systemctl is-active --quiet team-box-backup.timer
   team-box-limits show
   team-box-status

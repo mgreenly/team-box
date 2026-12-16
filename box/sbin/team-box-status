@@ -94,6 +94,17 @@ if systemctl is-failed --quiet team-box-programs.service; then
   echo "the last run that installs and updates the programs failed; see: journalctl -u team-box-programs.service"
 fi
 
+# Debian's own updates, applied daily. Neither line counts as overdue. A
+# kernel update takes effect only at a restart, which the box never does by
+# itself: Debian makes this file when it installs a kernel, and it is gone
+# after the restart.
+if systemctl is-failed --quiet apt-daily-upgrade.service; then
+  echo "the last daily run of Debian's security updates failed; see: journalctl -u apt-daily-upgrade.service"
+fi
+if [ -e /run/reboot-required ]; then
+  echo "security updates were applied and need a restart, since $(date -u -r /run/reboot-required '+%Y-%m-%d %H:%M UTC'); an admin restarts the box with: sudo reboot"
+fi
+
 echo ""
 python3 /opt/team-box/record.py report "$days" || echo "the report of memory and cores failed; see above"
 

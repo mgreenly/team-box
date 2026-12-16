@@ -22,6 +22,7 @@ What this repo does not do, including what was tried and dropped.
 - Keeping caches out of local snapshots.
 - A bucket in a second account, or replication.
 - Alerts when a backup fails. `scripts/status` has to be asked.
+- Restarting the box by itself after a kernel update, and restarting the programs that still hold a library an update replaced. Sign-in and `scripts/status` say a restart is waiting ([box.md](box.md)).
 - Hardening beyond SSH by key, the invite rules, the security group, and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses after failed sign-ins.
 - Sending invites by email or any other channel; the admin relays them.
 - Changing a user's admin rights.
