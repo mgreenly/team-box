@@ -11,8 +11,8 @@ usage() {
   cat <<TXT
 usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
-  --rebuild        run every proof; the seventh destroys and rebuilds the machine
-  --skip-rebuild   leave out the seventh proof
+  --rebuild        run every proof; the last destroys and rebuilds the machine
+  --skip-rebuild   leave out the last proof
   --fill-pool      in the fourth proof, also fill the memory all users share until it
                    runs out; the box is slow for a minute, and the largest program
                    running then is ended, which may be a real person's
@@ -30,7 +30,10 @@ Proves:
      of it written out, without root
   6. a user's own web pages are served over HTTPS at their own name, and stop
      being served when they turn them off
-  7. the machine is destroyed and the box restored from the account alone
+  7. a page a user keeps for signed-in users is refused to a visitor, served
+     once another user has approved the browser's code, and refused again when
+     that sign-in is ended
+  8. the machine is destroyed and the box restored from the account alone
 and checks the box's safeguards along the way.
 TXT
   exit 2
@@ -39,7 +42,7 @@ TXT
 parse "profile region deployment as ssh-key" "rebuild skip-rebuild fill-pool" "$@"
 begin
 if [ "${OPT_rebuild:-}" = "${OPT_skip_rebuild:-}" ]; then
-  die "Say whether the seventh proof may run: it destroys the machine and rebuilds it from the backups." \
+  die "Say whether the last proof may run: it destroys the machine and rebuilds it from the backups." \
     "Add --rebuild once the admin has agreed to that, or --skip-rebuild to leave it out. procedures/verify.md explains what to tell the admin."
 fi
 load_settings
@@ -117,6 +120,58 @@ web_is() {
     sleep 3
   done
   return 1
+}
+
+# What a browser does to reach a page kept for signed-in users, done with
+# curl and a file of cookies standing for the browser. Both names are
+# pointed at the box's address, as above.
+browser() {
+  # shellcheck disable=SC2086
+  curl -s -m 20 $web_trust -A team-box-verify --resolve "$site:443:$ADDRESS" --resolve "$SET_domain:443:$ADDRESS" "$@"
+}
+
+# private COOKIES [HEADER]: ask for the test user's private page with those
+# cookies, following nothing. Prints the status and where the browser is
+# sent, and leaves what came back in $WORK/web-body.
+private() {
+  browser -b "$1" ${2:+-H "$2"} -o "$WORK/web-body" -w '%{http_code} %{redirect_url}' "https://$site/private/known.html" || true
+}
+
+# refused COOKIES: the private page is not served to that browser.
+private_refused() {
+  [ "$(private "$1")" = "307 https://$site/_team-box/login?to=/private/known.html" ] && ! grep -q kept "$WORK/web-body"
+}
+
+private_served() {
+  [ "$(private "$1")" = "200 " ] && grep -qx kept "$WORK/web-body"
+}
+
+# sign_in COOKIES USER: ask for the private page, be sent to the sign-in
+# page, read the code it shows, have USER approve it from their SSH session,
+# and go on as the waiting page does. The code and what approve printed are
+# kept.
+sign_in() {
+  browser -L -c "$1" -b "$1" "https://$site/private/known.html" | sed -n 's/.*id="code">\([A-Z-]*\)<.*/\1/p' > "$WORK/code"
+  [ -s "$WORK/code" ] || return 1
+  as_user "$2" "team-box-web approve $(cat "$WORK/code") --yes" > "$WORK/approve" 2>&1 < /dev/null || return 1
+  browser -L -c "$1" -b "$1" -o "$WORK/web-body" "https://$SET_domain/finish"
+}
+
+# The two cookies of a signed-in browser, each put where the other belongs:
+# the box's own under the site's name, and the site's under the box's.
+swapped_cookies() {
+  awk -F'\t' -v OFS='\t' -v s="$site" -v d="$SET_domain" '
+    $6 == "__Host-team-box" { $1 = "#HttpOnly_" s; $6 = "__Host-team-box-site"; print; next }
+    $6 == "__Host-team-box-site" { $1 = "#HttpOnly_" d; $6 = "__Host-team-box"; print }' "$1"
+}
+
+# The first signed-in browser in a user's own list, by its id.
+first_sign_in() {
+  as_user "$1" 'team-box-web sessions' | awk 'NR == 2 { print $1 }'
+}
+
+front_socket_closed() {
+  ! as_tester 'python3 -c "import socket; socket.socket(socket.AF_UNIX).connect(\"/run/team-box-signin/front.sock\")"'
 }
 
 # The certificate the box holds, by its fingerprint.
@@ -715,6 +770,9 @@ if [ "$serves" = no ]; then
     '! curl -s -m 8 -o /dev/null "http://$ADDRESS/" && ! curl -sk -m 8 -o /dev/null "https://$ADDRESS/"'
   check "no web server is installed, and the command says the box serves no pages" as_tester \
     '[ ! -e /usr/sbin/nginx ] && team-box-web status | grep -q "serves no web pages" && ! team-box-web enable'
+  check "and there is no sign-in service: no account, no unit and no socket, and the command says so" as_tester \
+    '! id team-box-signin && ! systemctl cat team-box-signin.service && [ ! -e /run/team-box-signin ] &&
+     ! team-box-web login 2> /dev/null && team-box-web login 2>&1 | grep -q "serves no web pages"'
 else
   say "Proof 6: a user's own web pages are served over HTTPS at their own name"
   check "a user who has not turned a web server on has none: no program, no configuration and no ~/www" [ "$no_web" = yes ]
@@ -734,7 +792,9 @@ else
     'box_sudo "openssl x509 -noout -ext subjectAltName -in /etc/letsencrypt/live/$SET_domain/cert.pem" | grep -q "DNS:\*\.$SET_domain"'
   check "port 80 sends the visitor on to HTTPS" eval \
     '[ "$(curl -s -m 20 --resolve "$site:80:$ADDRESS" -o /dev/null -w "%{http_code} %{redirect_url}" "http://$site/known.html")" = "301 https://$site/known.html" ]'
-  check "the box's own name, with no user in front, answers \"not found\"" web_is 404 "$SET_domain" ""
+  check "the box's own name, with no user in front, is the sign-in page, which shows a code" eval \
+    '[ "$(web "$SET_domain" "")" = 200 ] && grep -q "team-box-web approve" "$WORK/web-body"'
+  check "a name two levels down answers \"not found\"" web_is 404 "a.$site" ""
   check "the server listens on no network address" as_tester '! ss -ltnpH | grep -q nginx'
   check "it runs as its owner, inside their own maximums of memory and cores" as_tester \
     'grep -q "/user-$(id -u).slice/.*team-box-nginx.service" /proc/$(pgrep -u "$USER" -o -x nginx)/cgroup'
@@ -744,7 +804,7 @@ else
     'as_tester "[ -f \$(ls -d /data/snapshots/\$USER/*/ | tail -n 1)/www/known.html ]" &&
      box_sudo "team-box-restic ls --host $DEPLOYMENT --tag user:$tester latest" | grep -q "/home/$tester/.config/team-box/nginx/nginx.conf"'
   check "status says the box serves pages, with its certificate, and lists the server as running" eval \
-    'out=$(output box_sudo team-box-status); grep -q "^the front door  *running" <<< "$out" && grep -q "^the certificate  *good until" <<< "$out" && grep -A 20 "^WEB PAGES" <<< "$out" | grep -q "^$tester  *running"'
+    'out=$(output box_sudo team-box-status); grep -q "^the front door  *running" <<< "$out" && grep -q "^the certificate  *good until" <<< "$out" && grep -q "^sign-in  *running" <<< "$out" && grep -A 20 "^WEB PAGES" <<< "$out" | grep -q "^$tester  *running"'
   as_tester 'cp ~/.config/team-box/nginx/nginx.conf ~/nginx.conf.good; echo "not a setting;" >> ~/.config/team-box/nginx/nginx.conf'
   out=$(output as_tester 'team-box-web reload')
   check "a configuration with a mistake is refused by reload, which names the line" eval \
@@ -761,10 +821,51 @@ say ""
 
 # ------------------------------------------------------------------ proof 7
 
-if [ "${OPT_skip_rebuild:-}" = yes ]; then
-  say "Proof 7: left out, as asked"
+if [ "$serves" = no ]; then
+  say "Proof 7: left out, since this box serves no web pages"
 else
-  say "Proof 7: the machine is destroyed and the box restored from the account alone"
+  say "Proof 7: a page kept for signed-in users is served to them and to nobody else"
+  as_tester 'echo kept > ~/www/private/known.html'
+  : > "$WORK/nobody"
+  check "the first enable made ~/www/private; a page there is refused to a visitor who is not signed in, who is sent to sign in" \
+    private_refused "$WORK/nobody"
+  check "a script asking for it is told \"not signed in\", with no redirect" eval \
+    '[ "$(private "$WORK/nobody" "Sec-Fetch-Mode: cors")" = "401 " ] && grep -qx "not signed in" "$WORK/web-body"'
+  check "a public page is still served, with no sign-in asked" web_is 200 "$site" known.html one
+  check "the address the front asks the service on is closed to visitors: \"not found\"" web_is 404 "$site" _team-box/check
+  check "another user approves the code the sign-in page shows, from their SSH session, and the browser goes on to the page" eval \
+    'sign_in "$WORK/cookies" tbload1 && grep -qx kept "$WORK/web-body"'
+  check "approve said which browser asked, from which address, and whose page it wants" eval \
+    'grep -q "sent as: *team-box-verify" "$WORK/approve" && grep -Eq "address: *[0-9a-f.:]{7,}" "$WORK/approve" && grep -q "a page of $tester" "$WORK/approve"'
+  check "the page is served to that browser from then on" private_served "$WORK/cookies"
+  check_not "the code works once: approving it again is refused" as_user tbload1 "team-box-web approve $(cat "$WORK/code") --yes"
+  swapped_cookies "$WORK/cookies" > "$WORK/swapped"
+  check "the box's cookie is refused at the site, and the site's at the sign-in page" eval \
+    '[ "$(wc -l < "$WORK/swapped")" = 2 ] && private_refused "$WORK/swapped" && browser -b "$WORK/swapped" "https://$SET_domain/" | grep -q "team-box-web approve"'
+  check "the user who approved sees that browser in their list, and the page's owner sees none" eval \
+    'as_user tbload1 "team-box-web sessions" | grep -Eq "^[a-z0-9]{6} " && as_tester "team-box-web sessions" | grep -q "no signed-in browser"'
+  check "one user cannot end another's sign-in" eval \
+    'id=$(first_sign_in tbload1); [ -n "$id" ] && ! as_tester "team-box-web sessions end $id" && private_served "$WORK/cookies"'
+  check "status says the sign-in service runs, and how many browsers each user has signed in" eval \
+    'grep -q "^sign-in  *running; signed-in browsers: .*tbload1 1" <<< "$(output box_sudo team-box-status)"'
+  check "the service runs as an account of its own and listens on no network address" eval \
+    '[ "$(box_sudo "systemctl show -p User --value team-box-signin.service")" = team-box-signin ] && ! box_sudo "ss -ltnpH" | grep -q python3'
+  check "a user cannot open the socket the front asks it on" front_socket_closed
+  check "the user ends that sign-in, and the page is refused to the browser at its next request" eval \
+    'as_user tbload1 "team-box-web sessions end --all" > /dev/null && private_refused "$WORK/cookies"'
+  rm -f "$WORK/cookies"
+  check "an admin sees and ends any user's sign-ins, as root" eval \
+    'sign_in "$WORK/cookies" tbload1 && box_sudo "team-box-web sessions --user tbload1" | grep -Eq "^[a-z0-9]{6} " &&
+     box_sudo "team-box-web sessions end --all --user tbload1" > /dev/null && private_refused "$WORK/cookies"'
+fi
+say ""
+
+# ------------------------------------------------------------------ proof 8
+
+if [ "${OPT_skip_rebuild:-}" = yes ]; then
+  say "Proof 8: left out, as asked"
+else
+  say "Proof 8: the machine is destroyed and the box restored from the account alone"
   uid_before=$(as_tester 'id -u')
   # An invite left pending, which the rebuild must end.
   # shellcheck disable=SC2034 # read inside eval
@@ -777,7 +878,21 @@ else
     printf "%s\n" "[Service]" "ExecStart=/bin/sleep infinity" "[Install]" "WantedBy=default.target" > ~/.config/systemd/user/tbverify.service
     systemctl --user daemon-reload
     systemctl --user enable --now tbverify.service' > /dev/null 2>&1 || true
+  # Two browsers signed in before the rebuild: one as the user about to be
+  # locked, one as the test user.
+  if [ "$serves" = yes ]; then
+    rm -f "$WORK/cookies" "$WORK/cookies-own"
+    sign_in "$WORK/cookies" tbload1 > /dev/null 2>&1 || true
+    sign_in "$WORK/cookies-own" "$tester" > /dev/null 2>&1 || true
+    check "two browsers are signed in before the rebuild" eval 'private_served "$WORK/cookies" && private_served "$WORK/cookies-own"'
+  fi
   box_sudo "team-box-lock-user tbload1" > /dev/null
+  if [ "$serves" = yes ]; then
+    check "locking a user ends every browser signed in as them, at its next request, and nobody else's" eval \
+      'private_refused "$WORK/cookies" && private_served "$WORK/cookies-own"'
+    check "a locked user can make no login link" eval \
+      'said=$(box_sudo "runuser -u tbload1 -- team-box-web login" 2>&1 || true); grep -q "locked out" <<< "$said"'
+  fi
   [ "$serves" = no ] || certificate_before=$(certificate)
   backup
   destroy_machine
@@ -816,6 +931,10 @@ else
     check "with the certificate the box had before, so no new one was asked for" [ "$(certificate)" = "$certificate_before" ]
     check "and the front door and the certificate are in order by status" eval \
       'out=$(output box_sudo team-box-status); grep -q "^the front door  *running" <<< "$out" && grep -q "^the certificate  *good until" <<< "$out"'
+    check "the sign-in service runs on the rebuilt box with nobody signed in, and a browser signed in before is refused" eval \
+      'grep -q "^sign-in  *running; signed-in browsers: none" <<< "$(output box_sudo team-box-status)" && private_refused "$WORK/cookies-own"'
+    rm -f "$WORK/cookies-own"
+    check "and a new sign-in works" eval 'sign_in "$WORK/cookies-own" "$tester" && grep -qx kept "$WORK/web-body"'
   fi
   check "the limits are in place, and the users linger" as_tester '
     [ "$(cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max)" != max ] &&

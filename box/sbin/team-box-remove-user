@@ -18,6 +18,7 @@ lock_invites
 rm -f "$INVITES/$name"
 forget_lost_invite "$name"
 sync_invites
+end_sign_ins "$name"
 unmark_locked "$name"
 loginctl disable-linger "$name" 2>/dev/null || true
 pkill -KILL -u "$name" || true

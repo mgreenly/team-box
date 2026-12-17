@@ -6,6 +6,10 @@
 #
 # The box's front door forwards https://<username>.<the box's name>/ to the
 # person's server, over a socket in a folder only the two of them can open.
+#
+# It is also how a person signs a browser in to the box's web pages, so they
+# can open what others keep for the box's users: "approve", "login" and
+# "sessions" ask the box's sign-in service, through signin-ask.py.
 
 set -euo pipefail
 
@@ -26,11 +30,20 @@ usage: team-box-web enable     set your web server up if it is not, start it, an
        team-box-web disable    stop it, and stop it starting at boot; your files and configuration are kept
        team-box-web status     whether it is set up, whether it runs, and your address
        team-box-web reload     check your configuration and apply it; says what is wrong when the check fails
+
+       team-box-web approve CODE [--yes]   sign in the browser that shows this code, as you
+       team-box-web login                  a link, and a QR code of it, that signs a browser in as you
+       team-box-web sessions               your signed-in browsers; "sessions end ID" or "sessions end --all" ends them
 EOF
   exit 2
 }
 
-[ "$(id -u)" -ne 0 ] || die "this is run by a person for their own web server, never as root" "run it again without sudo"
+# Root runs one thing here: "sessions", with --user, to see and end a
+# person's signed-in browsers. Everything else is a person's own.
+if [ "$(id -u)" -eq 0 ] && [ "${1:-}" != sessions ]; then
+  die "this is run by a person for their own web server, never as root" \
+    "run it again without sudo. As root only this works: team-box-web sessions --user NAME"
+fi
 USER=$(id -un)
 HOME=$(getent passwd "$USER" | cut -d: -f6)
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -86,13 +99,22 @@ check() {
 }
 
 case ${1:-} in
+  approve | login | sessions)
+    [ "$WEB" != no ] ||
+      die "this computer serves no web pages, so there is nothing to sign in to" \
+        "nothing can be turned on here. It is decided when the computer is set up; ask the admin if you need it"
+    exec python3 "$FILES/signin-ask.py" "$@"
+    ;;
+
   enable)
     [ $# -eq 1 ] || usage
     need_web
     if ! exists && [ ! -e "$WWW" ]; then
       mkdir -p "$WWW"
       sed -e "s|@USER@|$USER|g" "$FILES/index.html" > "$WWW/index.html"
-      echo "made $WWW, with a first page in it"
+      mkdir -p "$WWW/private"
+      sed -e "s|@USER@|$USER|g" "$FILES/private.html" > "$WWW/private/index.html"
+      echo "made $WWW, with a first page in it, and $WWW/private"
     fi
     if ! exists; then
       mkdir -p "$(dirname "$CONFIG")" "$STATE/tmp"
@@ -113,7 +135,8 @@ case ${1:-} in
       die "your web server did not start" "read why with: journalctl --user -u $SERVICE -n 30, and: tail $STATE/error.log"
     echo "your web server is running, and starts when this computer does"
     echo "your address: $ADDRESS"
-    echo "it serves the files in $WWW; everything there is public"
+    echo "it serves the files in $WWW; everything there is public,"
+    echo "but for $WWW/private, which only people signed in to this computer's web pages see"
     ;;
 
   disable)

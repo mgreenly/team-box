@@ -1,0 +1,28 @@
+#!/bin/bash
+# Sign-in for the web pages of a box that serves them: the service the front
+# door asks about each request, run as an account of its own that owns
+# nothing else, and the two sockets it is reached on, which systemd makes at
+# every boot. Left out on a box that serves no pages, which has neither the
+# account nor the service.
+#
+# The service is started by the first request to either socket. What it
+# keeps is in /var/lib/team-box-signin and is in no backup, so on a restored
+# box it starts with nobody signed in.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+web_on || { echo "left out: this box serves no web pages"; exit 0; }
+
+id -u team-box-signin >/dev/null 2>&1 ||
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin team-box-signin
+install -m 644 /opt/team-box/web/team-box-signin.service /opt/team-box/web/team-box-signin-front.socket \
+  /opt/team-box/web/team-box-signin-user.socket /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now team-box-signin-front.socket team-box-signin-user.socket
+# Asked once on each socket, so a service that cannot start, or cannot
+# answer the front door, fails the build here.
+/usr/local/bin/team-box-web sessions --user team-box-signin >/dev/null 2>&1 || true
+systemctl is-active --quiet team-box-signin.service || { echo "the sign-in service did not start; see: journalctl -u team-box-signin.service"; exit 1; }
+answer=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --unix-socket /run/team-box-signin/front.sock http://signin/check || true)
+[ "$answer" = 200 ] || { echo "the sign-in service did not answer the front door's question; see: journalctl -u team-box-signin.service"; exit 1; }

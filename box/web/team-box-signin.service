@@ -1,0 +1,35 @@
+[Unit]
+Description=team-box: sign-in for web pages
+Documentation=file:/opt/team-box/web/signin.py
+Requires=team-box-signin-front.socket team-box-signin-user.socket
+After=team-box-signin-front.socket team-box-signin-user.socket
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/team-box/web/signin.py
+User=team-box-signin
+Group=team-box-signin
+# What it keeps, on the root disk, for itself and root alone.
+StateDirectory=team-box-signin
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+# It answers requests from the internet, so it is closed in: no network of
+# its own, no way into a home, nothing to write but its own folder, and no
+# right it could gain. Its two sockets are made by systemd and handed over.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=128M
+TasksMax=256

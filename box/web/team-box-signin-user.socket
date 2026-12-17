@@ -1,0 +1,13 @@
+[Unit]
+Description=team-box: the socket a user's own command asks the sign-in service on
+
+[Socket]
+ListenStream=/run/team-box-signin/user.sock
+# Anyone on the box. The service takes who is asking from the kernel.
+SocketMode=0666
+DirectoryMode=0755
+FileDescriptorName=user
+Service=team-box-signin.service
+
+[Install]
+WantedBy=sockets.target

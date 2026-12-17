@@ -9,6 +9,7 @@ Every script here takes `--profile NAME`, plus `--region NAME` if the profile na
 - The user's password and every key they had stop working.
 - Any invite they had pending ends.
 - Every session they have open is ended, and every program they left running is stopped.
+- Every browser signed in to the box's web pages as them is signed out, at its next request, and they can sign no browser in.
 - Everything of theirs that runs by itself is stopped and stays stopped, across a restart of the box and a restore of it: their database, their web pages, their scheduled jobs and any service they set up. Their web address answers "not found" from that moment. A database is shut down in order, so nothing in it is lost.
 
 Their home, their snapshots and their backups are kept, untouched. Nothing is deleted.

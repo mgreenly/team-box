@@ -18,7 +18,7 @@ Have your agent check out this repo and walk you through the setup.
 - **Team folder**: a place for shared team context
 - **Agent tools**: Claude, Codex, Rex, Node, Chrome
 - **Databases**: each user can turn on a PostgreSQL of their own, backed up with their home
-- **Web pages**: each user can turn on a web server of their own, at `https://<username>.<box-name>/`
+- **Web pages**: each user can turn on a web server of their own, at `https://<username>.<box-name>/`, and keep pages for the box's users only, who sign in by approving a code from their SSH session
 - **Agent skills**: let a user's agent help them, without the admin
 
 ## Why use this repo

@@ -242,6 +242,37 @@ web_running() {
   [ -d "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice/team-box-nginx.service" ]
 }
 
+# The sign-in service of a box that serves pages: whether it is there to be
+# asked, and ending every signed-in browser of one user. The service also
+# reads the list of locked users itself; this drops what it holds of them,
+# so nothing of an earlier sign-in is left for a later one to bring back.
+signin_listening() {
+  web_on && [ -S /run/team-box-signin/user.sock ]
+}
+
+end_sign_ins() {
+  signin_listening || return 0
+  /usr/local/bin/team-box-web sessions end --all --user "$1" >/dev/null 2>&1 || true
+}
+
+# How many browsers each user has signed in, as "alex 2, sam 1", from the
+# service itself. Fails when the service does not answer.
+signed_in_browsers() {
+  signin_listening || return 1
+  python3 - <<'PY'
+import json, socket, sys
+try:
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(10)
+    s.connect('/run/team-box-signin/user.sock')
+    s.sendall(b'{"do": "count"}\n')
+    count = json.loads(s.makefile().readline())['count']
+except (OSError, ValueError, KeyError):
+    sys.exit(1)
+print(', '.join(f'{user} {n}' for user, n in sorted(count.items())))
+PY
+}
+
 quota_of() {
   awk -v u="$1" '$1 == u { print $2 }' "$STATE/quotas"
 }

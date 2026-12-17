@@ -1,8 +1,9 @@
 #!/bin/bash
 # What a person's own web server needs, with nothing running: nginx from
 # Debian, stopped and without its default site; certbot and its Route 53
-# plugin, for the certificate; the command a person turns their server on
-# with; and the service that runs it, on for nobody. The front door is
+# plugin, for the certificate; qrencode, which draws the sign-in link for a
+# phone; the command a person turns their server on with; and the service
+# that runs it, on for nobody. The front door is
 # started later, by the web-front step, once there is a certificate.
 #
 # On a box that serves no web pages only the command is installed, which
@@ -21,7 +22,7 @@ web_on || { echo "this box serves no web pages: nginx is not installed"; exit 0;
 printf '%s\n' '#!/bin/sh' 'exit 101' > /usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
 trap 'rm -f /usr/sbin/policy-rc.d' EXIT
-apt-get -q -y install nginx certbot python3-certbot-dns-route53
+apt-get -q -y install nginx certbot python3-certbot-dns-route53 qrencode
 rm -f /usr/sbin/policy-rc.d
 systemctl disable --now nginx.service
 rm -f /etc/nginx/sites-enabled/default

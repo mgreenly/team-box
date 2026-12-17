@@ -1,0 +1,16 @@
+[Unit]
+Description=team-box: the socket the front door asks the sign-in service on
+
+[Socket]
+ListenStream=/run/team-box-signin/front.sock
+# The front door's workers, and nobody else.
+SocketUser=team-box-signin
+SocketGroup=www-data
+SocketMode=0660
+DirectoryMode=0755
+Backlog=256
+FileDescriptorName=front
+Service=team-box-signin.service
+
+[Install]
+WantedBy=sockets.target

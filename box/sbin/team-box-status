@@ -138,6 +138,13 @@ else
   else
     echo "the certificate      NONE YET. The box tries again every hour; try now, and see the reason, with: sudo team-box-front"
   fi
+  # Sign-in: whether the service answers, and how many browsers each user
+  # has signed in. The service is asked, so "running" means it answers.
+  if counts=$(signed_in_browsers); then
+    echo "sign-in              running; signed-in browsers: ${counts:-none}"
+  else
+    echo "sign-in              NOT RUNNING: pages kept for signed-in users open for nobody. See: sudo journalctl -u team-box-signin.service"
+  fi
   for name in $(box_users); do
     has_web "$name" || continue
     if web_running "$name"; then state=running; else state=stopped; fi

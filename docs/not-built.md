@@ -17,7 +17,16 @@ What this repo does not do, including what was tried and dropped.
 - Getting one database out of a backup in S3 without restoring the whole home. `team-box-db` reads local snapshots only.
 - A path for each user under the box's one name. Worked through and dropped: a browser would see every user's pages as one site, so one user's script could read another's cookies and act as their signed-in visitor ([web.md](web.md)).
 - Web pages on a box whose DNS is managed outside the account, a certificate for a user's own domain, and more than one server or name for a user. A name for each app, such as `shop--alex.<box-name>` under the same wildcard, would keep one user's apps apart in a browser; it is the likely next step if that is wanted.
-- Limiting who can reach a site, by address or by password, at the front door, and any limit on traffic. A user's own configuration may limit who reaches theirs.
+- Limiting who can reach a site, by address or by password, at the front door, and any limit on traffic. The front door tells a site who is signed in and the site decides ([web-sign-in.md](web-sign-in.md)); a user's own configuration may limit who reaches theirs.
+- Signing in to the web pages with Google, GitHub or another outside service, and a switch for an admin to require one. It was left for later: a user would sign in once with a code and link their own account. Nothing in the sign-in service stands in its way.
+- Passwords and passkeys for the box's sign-in, and any sign-in for a person with no account on the box. A user's own nginx may set a password for them.
+- Groups, roles and teams in the sign-in. A site is told the username and decides for itself.
+- A site that is private unless made public, and asking a visitor before a site is told their name.
+- Protecting anything but web pages with the sign-in.
+- Backing up who is signed in. After a restore of the box everyone signs in again.
+- Cutting a connection that is already open, such as a WebSocket, when its sign-in ends. The next request is refused.
+- A name for sign-in that no site's cookie can reach. A user's page can fill a visitor's browser with cookies for the box's name and so break sign-in for that visitor ([web-sign-in.md](web-sign-in.md)).
+- Adding sign-in to a box already built, like everything else the repo does not update on a running box. Such a box gets it when it is rebuilt with a restore.
 - The front door's logs for users: they are root's. A user has their own server's logs.
 - Turning web pages on or off for a box after setup, and adding them to a box already built. Such a box gets them when it is rebuilt with a restore, from a deployment set up to serve them.
 - Managing a user's apps for them. `team-box-web` runs the server; the apps behind it are units and configuration the user writes, with the skill to go by.
@@ -38,7 +47,7 @@ What this repo does not do, including what was tried and dropped.
 - A bucket in a second account, or replication.
 - Alerts when a backup fails. `scripts/status` has to be asked.
 - Restarting the box by itself after a kernel update, and restarting the programs that still hold a library an update replaced. Sign-in and `scripts/status` say a restart is waiting ([box.md](box.md)).
-- Hardening beyond SSH by key, the invite rules, the security group, which opens port 22 and, on a box that serves web pages, ports 80 and 443 to anyone, and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses beyond what Debian's sshd does by itself ([access.md](access.md)).
+- Hardening beyond SSH by key, the invite rules, the security group, which opens port 22 and, on a box that serves web pages, ports 80 and 443 to anyone, what closes in the sign-in service, which is the one program of the box's own that answers requests from the internet ([web-sign-in.md](web-sign-in.md)), and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses beyond what Debian's sshd does by itself ([access.md](access.md)).
 - Sending invites by email or any other channel; the admin relays them.
 - Changing a user's admin rights.
 - Any provider but AWS.

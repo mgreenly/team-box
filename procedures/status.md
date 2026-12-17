@@ -22,7 +22,7 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
 
 - Under DATABASES, when there are any: each user who has a PostgreSQL database of their own, and whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice and needs nothing done.
 
-- Under WEB PAGES: whether the box serves web pages. If it does: the address each user has, whether the front door is running, the certificate's last day, and each user who has set a web server up, with whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice.
+- Under WEB PAGES: whether the box serves web pages. If it does: the address each user has, whether the front door is running, the certificate's last day, whether the sign-in service answers and how many browsers each user has signed in, and each user who has set a web server up, with whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice.
 
 Under MEMORY AND CORES, over the period:
 
@@ -51,6 +51,8 @@ These come from a record the box makes every hour, so a peak or an ended program
 - **"the last daily run of Debian's security updates failed":** nobody's files are at risk, and the run tries again the next day. If the line is still there then, connect as an admin and read `sudo journalctl -u apt-daily-upgrade.service`.
 - **"the front door NOT RUNNING" or "the certificate NONE YET":** nobody's pages are being served. The box tries by itself every hour. To try now and see the reason, connect as an admin and run `sudo team-box-front`. The usual reasons are that Let's Encrypt could not be reached, or that it has given this name as many certificates as it allows in one week, which passes by itself. Nobody's files are at risk.
 - **"the certificate ... SHOULD HAVE BEEN RENEWED" or "ENDED":** the box renews it by itself about 30 days before its last day, and that has been failing. Connect as an admin and read `sudo journalctl -u certbot.service`, then try with `sudo certbot renew`. Once it has ended, browsers refuse every page on the box.
+- **"sign-in NOT RUNNING":** the pages people keep for the box's users open for nobody, and nobody can sign in; public pages are served as before. The service is started by the first request, so this means it fails to start. Connect as an admin and read `sudo journalctl -u team-box-signin.service`. Nobody's files are at risk.
+- **"sign-in running; signed-in browsers: ..."** shows how many browsers each user has signed in to the web pages. To end a user's, connect as an admin and run `sudo team-box-web sessions end --all --user NAME`; locking a user does it too.
 - **"a test certificate":** the box was set up for testing this repo, and browsers refuse its pages. A box for real use is set up without `--test-certificate`.
 - **A user under LOCKED:** nothing to do unless they should be let back in; then invite them again with [add-user.md](add-user.md).
 - **An invite "waiting for their key":** the user has not finished joining. If time is short, remind them; if it ran out, invite them again with [add-user.md](add-user.md).
