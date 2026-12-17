@@ -41,7 +41,7 @@ function system_gib(gib,   n) {
 
 # The most memory one person can have: a list, not a rule. A machine between
 # two listed sizes takes the smaller one's figure. Under 8 GiB it is the
-# whole pool.
+# most the pool allows one person.
 function rec_memory_gib(gib, pool_gib) {
   if (gib >= 256) return 32
   if (gib >= 128) return 24
@@ -106,8 +106,10 @@ BEGIN {
   if (kind == "nominal") {
     machine = memory / 1024
     # The kernel reports a few percent less than the type's size: 7.6 GiB
-    # of an 8 GiB machine. Before the build that is estimated.
-    usable = int(memory * 0.95)
+    # of an 8 GiB machine, 3.75 GiB of a 4 GiB one. Before the build that
+    # is estimated, from the lower of the two, so the plan promises no
+    # more than the box gives.
+    usable = int(memory * 0.93)
   } else {
     machine = nominal_gib(memory)
     usable = memory
@@ -121,10 +123,16 @@ BEGIN {
     pool_gib = 1
   }
 
+  # The most one person may be given: the pool less 5%, rounded down. One
+  # person's maximum must lie below the pool's, or the pool runs out first
+  # and the kernel cannot tell whose fault it was.
+  one_gib = int(pool * 0.95 / 1024 * 10) / 10
+  if (one_gib < 1) one_gib = 1
+
   figure("swap", swap, machine < 1 ? 1 : machine, 1, machine * 2, " GB")
   figure("user_swap", user_swap, 1, 1, V["swap"], " GB")
-  rm = rec_memory_gib(machine, pool_gib)
-  figure("user_memory", user_memory, rm > pool_gib ? pool_gib : rm, 1, pool_gib, " GB")
+  rm = rec_memory_gib(machine, one_gib)
+  figure("user_memory", user_memory, rm > one_gib ? one_gib : rm, 1, one_gib, " GB")
   rc = rec_cores(cores)
   figure("user_cores", user_cores, rc < 0.25 ? 0.25 : rc, 0.25, cores, "")
 
