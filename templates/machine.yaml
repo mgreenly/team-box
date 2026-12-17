@@ -64,6 +64,15 @@ Parameters:
   DefaultQuota:
     Type: String
     Default: none
+  Web:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['no', 'yes', staging]
+    Description: Whether the box serves web pages; staging is yes with a test certificate.
+  Domain:
+    Type: String
+    Default: ''
+    Description: The box's name, which each user's web address is under.
   RepoVersion:
     Type: String
   ReadyTimeout:
@@ -167,6 +176,8 @@ Resources:
                     ADMIN_USER='${AdminUser}'
                     ADMIN_KEY='${AdminKey}'
                     DEFAULT_QUOTA='${DefaultQuota}'
+                    WEB='${Web}'
+                    DOMAIN='${Domain}'
                     VERSION='${RepoVersion}'
                     PAYLOAD_URL='${PayloadUrl}'
                     REPORT_URL='${ReadyHandle}'

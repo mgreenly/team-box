@@ -24,8 +24,9 @@ A step runs as root with `bash`, and a step that fails stops the build. The valu
 8. [settings](settings): writes what the box keeps of how it was set up, and the four figures for swap, memory and cores.
 9. [commands](commands): puts the box's commands, services, timers and sign-in file in place.
 10. [postgres](postgres): installs PostgreSQL with no cluster of the system's, and the command and service each person runs a cluster of their own with. Rule: [database.md](../../docs/database.md).
-11. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
-12. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
+11. [web](web): installs nginx and certbot with nothing running, and the command and service each person runs a web server of their own with. On a box that serves no web pages, the command alone. Rule: [web.md](../../docs/web.md).
+12. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
+13. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
 
 The box restarts here, into that kernel.
 
@@ -37,9 +38,10 @@ The box restarts here, into that kernel.
 4. [sudo](sudo): gives admins `sudo` without a password, and every user the enrol helper. Rule: [access.md](../../docs/access.md).
 5. [backup-repository](backup-repository): makes the backup repository in the bucket. A fresh build only.
 6. [team-folder](team-folder): makes the team's account, the folder's permissions and its starting files. A fresh build only. Rule: [team.md](../../docs/team.md).
-7. [restore](restore): brings the users, their homes and the team folder back from the backup. A restore only. Rule: [restore.md](../../docs/restore.md).
+7. [restore](restore): brings the users, their homes, the team folder and the certificate back from the backup, and starts each person's own services but a locked user's. A restore only. Rule: [restore.md](../../docs/restore.md).
 8. [admin](admin): makes the first admin.
-9. [services](services): turns on the hourly backups and record, the invite and usage timers and the daily program updates, and restarts sshd.
-10. [programs](programs): installs the programs that do not come from Debian. Rule: [team.md](../../docs/team.md).
-11. [first-backup](first-backup): takes the first snapshot and backup of everything.
-12. [ready-check](ready-check): looks at the whole box once more before it reports ready.
+9. [web-front](web-front): gets the certificate unless the restore brought one back, and starts the front door on ports 80 and 443. Only on a box that serves web pages. Rule: [web.md](../../docs/web.md).
+10. [services](services): turns on the hourly backups and record, the invite and usage timers and the daily program updates, and restarts sshd.
+11. [programs](programs): installs the programs that do not come from Debian. Rule: [team.md](../../docs/team.md).
+12. [first-backup](first-backup): takes the first snapshot and backup of everything.
+13. [ready-check](ready-check): looks at the whole box once more before it reports ready.

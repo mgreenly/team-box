@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run by the restore step of a build. Recreates the users exactly as the last
 # system backup recorded them, puts the SSH host keys back, and restores every
-# home and the team folder from their latest backups.
+# home and the team folder from their latest backups. A user who was locked
+# stays locked: their home comes back, and nothing of theirs is started.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
@@ -67,6 +68,16 @@ if [ -f "$sys/limits" ]; then
   team-box-limits boot
 fi
 
+# Who was locked at the backup. Their services stay off.
+[ -f "$sys/locked" ] && install -m 644 "$sys/locked" "$LOCKED"
+
+# The certificate, its key and the account it was asked for with, so no new
+# one is requested. The front is started later, by the web-front step.
+if web_on && [ -d "$sys/letsencrypt/live" ]; then
+  echo "restoring the certificate"
+  cp -aT "$sys/letsencrypt" /etc/letsencrypt
+fi
+
 for name in "${people[@]}"; do
   echo "restoring $name"
   btrfs subvolume create "$HOMES/$name" >/dev/null
@@ -82,7 +93,19 @@ for name in "${people[@]}"; do
     chmod 700 "$HOMES/$name"
   fi
   make_snapshot_dir "$name"
-  linger "$name"
+  link_skills "$name"
+done
+
+# Each person's own services start here, as their home has them set: their
+# database, their web server, their timers. Not for a locked user. The
+# folders the web servers put their sockets in are made first.
+write_web_folders
+for name in "${people[@]}"; do
+  if is_locked "$name"; then
+    echo "$name is locked; nothing of theirs is started"
+  else
+    linger "$name"
+  fi
 done
 
 # The team folder, and everyone in the team again.

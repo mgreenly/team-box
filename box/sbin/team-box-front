@@ -1,0 +1,67 @@
+#!/bin/bash
+# The front door of a box that serves web pages, put in order: a certificate
+# for the box's name and every name under it, the front's configuration, and
+# nginx running with both. It changes nothing that is already right, so it
+# is safe to run at any time. The build runs it, and a timer runs it hourly,
+# which is what gets a box its certificate when the first tries failed.
+#
+# The certificate comes from Let's Encrypt and is proved through DNS, with
+# the one right the box's role has there. Renewing it is certbot's own daily
+# job, from Debian's package.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+need_root
+
+web_on || { echo "this box serves no web pages"; exit 0; }
+[ -n "$DOMAIN" ] || die "the box has no name to serve pages under"
+
+live=/etc/letsencrypt/live/$DOMAIN
+if [ ! -s "$live/fullchain.pem" ] || [ ! -s "$live/privkey.pem" ]; then
+  options=()
+  [ "$WEB" != staging ] || options=(--test-cert)
+  echo "asking Let's Encrypt for a certificate for $DOMAIN and *.$DOMAIN"
+  # No email is given: the account is the box's, and status shows the
+  # certificate's last day.
+  # Let's Encrypt is at times too busy to answer, and says to try again.
+  got=no
+  for try in 1 2 3; do
+    if certbot certonly --non-interactive --agree-tos --register-unsafely-without-email "${options[@]}" \
+      --dns-route53 --cert-name "$DOMAIN" -d "$DOMAIN" -d "*.$DOMAIN"; then
+      got=yes
+      break
+    fi
+    [ "$try" -eq 3 ] || sleep 30
+  done
+  [ "$got" = yes ] ||
+    die "no certificate could be had for $DOMAIN; the reason is above, and in /var/log/letsencrypt/letsencrypt.log"
+fi
+
+# After each renewal the front reads the new certificate.
+install -D -m 755 /opt/team-box/web/renewed /etc/letsencrypt/renewal-hooks/deploy/team-box
+systemctl enable --now certbot.timer >/dev/null 2>&1
+
+# A certificate within 30 days of its end should have been renewed already;
+# one that came back with a restore may be past it.
+openssl x509 -noout -checkend 2592000 -in "$live/cert.pem" >/dev/null ||
+  certbot renew --quiet --no-random-sleep-on-renew || echo "the certificate is near its end and could not be renewed" >&2
+
+pattern=${DOMAIN//./\\\\.}
+sed -e "s|@DOMAIN_PATTERN@|$pattern|g; s|@DOMAIN@|$DOMAIN|g" /opt/team-box/web/front.conf > /etc/nginx/conf.d/team-box.conf.new
+if ! cmp -s /etc/nginx/conf.d/team-box.conf.new /etc/nginx/conf.d/team-box.conf; then
+  mv /etc/nginx/conf.d/team-box.conf.new /etc/nginx/conf.d/team-box.conf
+  changed=yes
+else
+  rm -f /etc/nginx/conf.d/team-box.conf.new
+  changed=no
+fi
+rm -f /etc/nginx/sites-enabled/default
+nginx -t -q || die "the front's configuration is refused by nginx; the reason is above"
+systemctl enable nginx.service >/dev/null 2>&1
+if ! systemctl is-active --quiet nginx.service; then
+  systemctl start nginx.service || die "the front did not start; see: journalctl -u nginx.service"
+  echo "the front is running"
+elif [ "$changed" = yes ]; then
+  systemctl reload nginx.service
+  echo "the front has its new configuration"
+fi

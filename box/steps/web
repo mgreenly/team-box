@@ -1,0 +1,31 @@
+#!/bin/bash
+# What a person's own web server needs, with nothing running: nginx from
+# Debian, stopped and without its default site; certbot and its Route 53
+# plugin, for the certificate; the command a person turns their server on
+# with; and the service that runs it, on for nobody. The front door is
+# started later, by the web-front step, once there is a certificate.
+#
+# On a box that serves no web pages only the command is installed, which
+# says so: no nginx, nothing listening.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+export DEBIAN_FRONTEND=noninteractive
+
+install -m 755 /opt/team-box/web/team-box-web /usr/local/bin/team-box-web
+web_on || { echo "this box serves no web pages: nginx is not installed"; exit 0; }
+
+# Debian's package starts nginx, with a default site on port 80, the moment
+# it is installed. This file tells the package's scripts to start nothing;
+# it is removed again below.
+printf '%s\n' '#!/bin/sh' 'exit 101' > /usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+apt-get -q -y install nginx certbot python3-certbot-dns-route53
+rm -f /usr/sbin/policy-rc.d
+systemctl disable --now nginx.service
+rm -f /etc/nginx/sites-enabled/default
+! ss -ltnH | grep -qE ':(80|443) ' || { echo "something is listening on port 80 or 443 before the front was started"; exit 1; }
+
+install -m 644 /opt/team-box/web/team-box-nginx.service /opt/team-box/web/team-box-web-logs.service \
+  /opt/team-box/web/team-box-web-logs.timer /etc/systemd/user/

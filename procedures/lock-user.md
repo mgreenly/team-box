@@ -9,6 +9,7 @@ Every script here takes `--profile NAME`, plus `--region NAME` if the profile na
 - The user's password and every key they had stop working.
 - Any invite they had pending ends.
 - Every session they have open is ended, and every program they left running is stopped.
+- Everything of theirs that runs by itself is stopped and stays stopped, across a restart of the box and a restore of it: their database, their web pages, their scheduled jobs and any service they set up. Their web address answers "not found" from that moment. A database is shut down in order, so nothing in it is lost.
 
 Their home, their snapshots and their backups are kept, untouched. Nothing is deleted.
 
@@ -24,6 +25,8 @@ The scripts refuse to lock the admin they connect as. Another admin does it, wit
 
 ## 2. Afterwards
 
-To let the real person back in, invite them again with [add-user.md](add-user.md), and send the password and join block to them by routes you are sure of.
+To let the real person back in, invite them again with [add-user.md](add-user.md), and send the password and join block to them by routes you are sure of. Inviting them starts what they had running, as it was, before they have signed in; their web pages are public again from then.
+
+`scripts/status` lists who is locked, under LOCKED.
 
 If the account may have been used by someone else, the home may hold changes they made, including a key they added. Inviting again removes every key. To look for other changes, compare the home with a backup from before: [restore-user.md](restore-user.md) lists the backups, and can put the whole home back to a time before.

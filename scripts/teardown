@@ -10,7 +10,7 @@ usage: scripts/teardown [--profile NAME] --machine [--no-final-backup] [options]
        scripts/teardown [--profile NAME] --everything --confirm DEPLOYMENT-NAME [options]
 
   --machine          destroy the machine and its data volume; keep the backups, the
-                     password, the settings, the address and the DNS record
+                     password, the settings, the address and the DNS records
   --no-final-backup  with --machine: do not take a last backup first
   --everything       destroy all of it, the backups included
   --confirm NAME     with --everything: the deployment's name, as typed by the admin
@@ -48,20 +48,29 @@ elif [ "${OPT_everything:-}" = yes ] && [ "${OPT_machine:-}" != yes ]; then
     die "Destroying everything needs the deployment's name typed out, and it did not match." \
       "Ask the admin to type the name of the deployment, and pass exactly what they typed as --confirm. The name is '$DEPLOYMENT'."
   say "Destroying everything of '$DEPLOYMENT' in account $ACCOUNT, region $REGION."
+  # Its names in DNS carry no tag, so what to look for afterwards is read now.
+  domain="" zone=""
+  if [ "$(stack_status "$BASE_STACK")" != NONE ]; then
+    domain=$(stack_parameter "$BASE_STACK" Domain)
+    zone=$(stack_parameter "$BASE_STACK" HostedZoneId)
+    [ "$domain" != None ] || domain=""
+    [ "$zone" != None ] || zone=""
+  fi
   destroy_everything
   say "Checking that nothing is left..."
   left=""
   for _ in 1 2 3 4 5 6; do
-    left=$(leftovers)
+    left=$(leftovers; dns_leftovers "$domain" "$zone")
     [ -z "$left" ] && break
     sleep 20
   done
   if [ -n "$left" ]; then
     say "$left"
-    die "These things still carry the tag $TAG_KEY=$DEPLOYMENT." "Run the same command again. If they remain, remove them in the AWS console; each line above names one."
+    die "These things of '$DEPLOYMENT' are still there: what carries the tag $TAG_KEY=$DEPLOYMENT, and its names in DNS." "Run the same command again. If they remain, remove them in the AWS console; each line above names one."
   fi
   say ""
   say "Nothing tagged $TAG_KEY=$DEPLOYMENT remains in account $ACCOUNT."
+  [ -z "$zone" ] || say "No DNS record of $domain remains, nor one for the names under it."
   say "Both stacks are gone: $BASE_STACK and $MACHINE_STACK."
 
 else

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Show the latest local snapshot and latest backup of each user and of the
-# team folder, and flag any that are overdue, then who has a database of their
-# own and whether it runs, then memory, swap and cores: the system's reserve, the pool, and
+# team folder, and flag any that are overdue, then who is locked, who has a
+# database of their own and whether it runs, whether the box serves web pages,
+# its certificate and who has a web server running, then memory, swap and cores: the system's reserve, the pool, and
 # each person's use, peaks, programs ended and time held back over the last
 # days (7 unless --days says otherwise). Runs are hourly, so anything older
 # than two hours is overdue. Exits 3 when something is overdue.
@@ -84,6 +85,15 @@ if [ -n "$waiting" ]; then
   printf '%s' "$waiting"
 fi
 
+# Who is locked: nothing of theirs runs, and an invite lets them back in.
+if [ -s "$LOCKED" ]; then
+  echo ""
+  echo "LOCKED"
+  while read -r name; do
+    printf '%-20s %s\n' "$name" "locked out, and nothing of theirs runs; invite them again to let them back in"
+  done < "$LOCKED"
+fi
+
 # Who has a database of their own, and whether it runs. A person turns
 # theirs on and off themselves; nobody has one until they do.
 databases=""
@@ -96,6 +106,43 @@ if [ -n "$databases" ]; then
   echo ""
   echo "DATABASES"
   printf '%s' "$databases"
+fi
+
+# Web pages: whether the box serves them, the front door, the certificate
+# and its last day, and who has a server of their own. None of it counts as
+# overdue; a person turns theirs on and off themselves.
+echo ""
+echo "WEB PAGES"
+if ! web_on; then
+  echo "this box serves no web pages"
+else
+  echo "each person's own, once they turn it on, at https://<username>.$DOMAIN"
+  if systemctl is-active --quiet nginx.service; then
+    echo "the front door       running"
+  else
+    echo "the front door       NOT RUNNING: nobody's pages are served. Put it in order with: sudo team-box-front"
+  fi
+  cert=/etc/letsencrypt/live/$DOMAIN/cert.pem
+  if [ -s "$cert" ]; then
+    ends=$(date -u -d "$(openssl x509 -noout -enddate -in "$cert" | cut -d= -f2)" +%s)
+    left=$(((ends - now) / 86400))
+    kind=""
+    [ "$WEB" != staging ] || kind=" It is a test certificate, which browsers refuse."
+    if [ "$left" -lt 0 ]; then
+      echo "the certificate      ENDED on $(date -u -d "@$ends" +%Y-%m-%d): browsers refuse every page. See: sudo journalctl -u certbot.service$kind"
+    elif [ "$left" -lt 21 ]; then
+      echo "the certificate      ends on $(date -u -d "@$ends" +%Y-%m-%d), in $left days, and SHOULD HAVE BEEN RENEWED by now. See: sudo journalctl -u certbot.service$kind"
+    else
+      echo "the certificate      good until $(date -u -d "@$ends" +%Y-%m-%d), $left days; it is renewed by itself about 30 days before.$kind"
+    fi
+  else
+    echo "the certificate      NONE YET. The box tries again every hour; try now, and see the reason, with: sudo team-box-front"
+  fi
+  for name in $(box_users); do
+    has_web "$name" || continue
+    if web_running "$name"; then state=running; else state=stopped; fi
+    printf '%-20s %s\n' "$name" "$state"
+  done
 fi
 
 if systemctl is-failed --quiet team-box-backup.service; then

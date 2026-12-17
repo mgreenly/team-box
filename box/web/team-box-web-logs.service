@@ -1,0 +1,9 @@
+# Starts new log files for one person's own web server, keeping the last
+# ones beside them. Run weekly by the timer of the same name.
+
+[Unit]
+Description=New log files for my own web server (team-box-web)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/team-box-web rotate

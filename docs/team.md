@@ -17,11 +17,12 @@ Rules for the folder everyone on the box shares, what each home starts with, and
 ## What a home starts with
 
 - **`AGENTS.md`, from `box/team/home/`**, which an agent started in the home reads first: who it is working for, to read the team folder's `AGENTS.md`, and where the browser is. `~/.gemini/AGENTS.md` links to it, for Gemini and Antigravity. Written once, when the user is added, and the person's own from then on.
-- **The skills in `skill/`, linked into `~/.agents/skills` and `~/.claude/skills`.** *Why both:* agents do not agree on where skills live. They are links to one copy the system holds.
+- **The skills in `skill/`, linked into `~/.agents/skills` and `~/.claude/skills`**: `team-box`, for the home, the database and the team folder, and `team-box-web`, for the person's own web server. *Why both folders:* agents do not agree on where skills live. They are links to one copy the system holds, made as the person, so root follows no link in a home. A restore of the box makes them again.
 
 ## The programs
 
 - **From Debian: the compilers (`build-essential`), `git`, `tree` and Chromium**, for an agent's headless browser. No display is installed.
+- **From Debian too, on a box that serves web pages: nginx**, which each person runs a server of their own with when they choose to: see [web.md](web.md).
 - **From Debian too: PostgreSQL**, its programs only. Each person runs a cluster of their own with them when they choose to: see [database.md](database.md).
 - **From their vendors' apt repositories: Claude Code (the `latest` channel), Node 26 and Rex.** *Why not Debian's Node:* Debian 13 carries Node 20, a line its makers no longer support.
 - **Codex is its release archive from GitHub**, unpacked whole in `/opt/codex`, with its programs linked in `/usr/local/bin`. *Why:* it has no repository, and it finds its helpers beside the name it was started by. ChatGPT's SSH connection runs `codex` on the computer it signs in to, and fails without it.

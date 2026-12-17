@@ -20,9 +20,13 @@ TEAM_NAME=team
 TEAM_FILES=/opt/team-box/team
 
 # DEPLOYMENT, DEFAULT_QUOTA, VERSION, DATA_DEVICE, DATA_IOPS, DATA_THROUGHPUT,
-# SWAP_DEVICE
+# SWAP_DEVICE, WEB, DOMAIN
 # shellcheck disable=SC1091
 . "$STATE/config"
+# Whether the box serves web pages: no, yes, or staging, which is yes with a
+# test certificate. DOMAIN is the box's name, which each address is under.
+WEB=${WEB:-no}
+DOMAIN=${DOMAIN:-}
 
 die() {
   echo "team-box: $*" >&2
@@ -44,6 +48,14 @@ load_backup_env() {
 
 valid_username() {
   [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] && [ "$1" != "$TEAM_NAME" ]
+}
+
+# A username is also a name on the web: each person's pages are at
+# <username>.<the box's name>, and such a name cannot end with a dash. New
+# users are held to it. A user from before the rule keeps their account, and
+# every command still takes their name.
+valid_new_username() {
+  valid_username "$1" && [[ "$1" != *- ]]
 }
 
 valid_quota() {
@@ -114,6 +126,47 @@ linger() {
   loginctl enable-linger "$1"
 }
 
+# ------------------------------------------------------------- locked users
+#
+# A locked user is named on a line of $LOCKED. They do not linger, so nothing
+# of theirs starts at boot, and a restore of the box, which reads the same
+# file from the system backup, leaves their lingering off. Lingering alone
+# could not say it: a person may turn their own off.
+
+LOCKED=$STATE/locked
+
+is_locked() {
+  [ -f "$LOCKED" ] && grep -qxF "$1" "$LOCKED"
+}
+
+mark_locked() {
+  is_locked "$1" || echo "$1" >> "$LOCKED"
+}
+
+unmark_locked() {
+  [ -f "$LOCKED" ] || return 0
+  grep -vxF "$1" "$LOCKED" > "$LOCKED.new" || true
+  mv "$LOCKED.new" "$LOCKED"
+}
+
+# Stop everything a user's own systemd runs, and keep it stopped across a
+# restart: their database, their web server, their timers and any unit they
+# wrote. Stopped in order by systemd, so a database writes everything out;
+# what is left is ended by end_sessions afterwards. Which services were set
+# to start is kept in the home.
+stop_for_good() {
+  loginctl disable-linger "$1" 2>/dev/null || true
+  systemctl stop "user@$(id -u "$1").service" 2>/dev/null || true
+}
+
+# Let a locked user's services run again, as they were set to.
+unlock() {
+  unmark_locked "$1"
+  linger "$1"
+  systemctl reset-failed "user@$(id -u "$1").service" 2>/dev/null || true
+  systemctl start "user@$(id -u "$1").service" 2>/dev/null || true
+}
+
 # A person's own services: their systemd, and everything it runs for them,
 # such as their database and their timers. Their SSH sessions are not part of
 # it. Stopped before a home is swapped for another, so nothing of theirs goes
@@ -146,6 +199,47 @@ database_running() {
   local uid
   uid=$(id -u "$1")
   [ -d "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice/team-box-postgres.service" ]
+}
+
+# ---------------------------------------------------------------- web pages
+#
+# On a box that serves pages, each person's own web server listens on a
+# socket in a folder of theirs under $WEB_SOCKETS. The person owns the
+# folder, so only they can put a socket there; its group is the one the
+# front's workers run as, so the front can reach it; and it is closed to
+# everyone else. It is in /run, so no socket outlives a restart, and
+# systemd-tmpfiles makes the folders again at every boot from one file,
+# written here from the list of users.
+
+WEB_SOCKETS=/run/team-box-web
+WEB_CONFIG=.config/team-box/nginx/nginx.conf
+
+web_on() {
+  [ "$WEB" != no ]
+}
+
+write_web_folders() {
+  local name
+  web_on || return 0
+  {
+    echo "# Written by team-box. Changes made here are lost."
+    echo "d $WEB_SOCKETS 0755 root root -"
+    for name in $(box_users); do
+      echo "d $WEB_SOCKETS/$name 0750 $name www-data -"
+    done
+  } > /etc/tmpfiles.d/team-box-web.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/team-box-web.conf
+}
+
+# Whether a person has set a web server up, and whether it runs. Root only looks.
+has_web() {
+  [ -f "$HOMES/$1/$WEB_CONFIG" ]
+}
+
+web_running() {
+  local uid
+  uid=$(id -u "$1")
+  [ -d "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice/team-box-nginx.service" ]
 }
 
 quota_of() {
@@ -272,16 +366,16 @@ expire_invite() {
 
 # Link the user skills into a home, where each kind of agent looks for them.
 # One copy is held by the system, so a later version reaches everyone at once.
+# It runs as the user, so a link they made in their home cannot point root at
+# a folder elsewhere: a restore of the box links the skills again, into homes
+# that hold whatever their owners left there.
 link_skills() {
-  local name=$1 home=$HOMES/$1 group dir skill
-  group=$(id -gn "$name")
+  local name=$1 home=$HOMES/$1 dir skill
   for dir in .agents .claude; do
-    mkdir -p "$home/$dir/skills"
-    chown -h "$name:$group" "$home/$dir" "$home/$dir/skills"
+    runuser -u "$name" -- mkdir -p "$home/$dir/skills" || continue
     for skill in "$SKILLS"/*/; do
       skill=$(basename "$skill")
-      ln -sfn "$SKILLS/$skill" "$home/$dir/skills/$skill"
-      chown -h "$name:$group" "$home/$dir/skills/$skill"
+      runuser -u "$name" -- ln -sfn "$SKILLS/$skill" "$home/$dir/skills/$skill" || true
     done
   done
 }

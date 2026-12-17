@@ -1,0 +1,17 @@
+#!/bin/bash
+# The front door of a box that serves web pages: the certificate, asked for
+# unless a restore brought one back, and the one nginx that listens on ports
+# 80 and 443. All of it is done by team-box-front, which a timer runs again
+# every hour. Left out on a box that serves no pages.
+#
+# A certificate that cannot be had does not fail the build: the box is up,
+# status says the front is not running, and the hourly run tries again.
+
+# shellcheck disable=SC1091
+. /opt/team-box/lib.sh
+
+web_on || { echo "left out: this box serves no web pages"; exit 0; }
+
+write_web_folders
+systemctl enable --now team-box-front.timer
+team-box-front || echo "the front is not running yet; the hourly run tries again, and status says so until it works"

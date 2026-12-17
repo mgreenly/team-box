@@ -1,0 +1,31 @@
+# One person's own web server, run by their own systemd. Installed once for
+# everyone and on for nobody: "team-box-web enable" turns it on for the
+# person who runs it. It listens only on a socket in the person's folder
+# under /run/team-box-web, which the box's front door can reach and no other
+# person can.
+#
+# Two things are set here and not in the person's file: the server stays in
+# the foreground, for systemd, and its pid file is in the runtime folder,
+# which is empty after every restart. In the home, a home put back from a
+# snapshot or a backup would carry a pid file that names a program long gone.
+
+[Unit]
+Description=My own web server (team-box-web)
+ConditionPathExists=%h/.config/team-box/nginx/nginx.conf
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p %h/.local/state/team-box/nginx/tmp
+# A server that was killed leaves its socket behind, and the next one cannot
+# start while it is there.
+ExecStartPre=/bin/rm -f /run/team-box-web/%u/nginx.sock
+ExecStart=/usr/sbin/nginx -c %h/.config/team-box/nginx/nginx.conf -e %h/.local/state/team-box/nginx/error.log -g 'daemon off; pid %t/team-box-nginx.pid;'
+ExecReload=/bin/kill -HUP $MAINPID
+# Stopping lets requests in progress finish, for up to ten seconds.
+KillSignal=SIGQUIT
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

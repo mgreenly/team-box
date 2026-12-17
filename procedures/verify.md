@@ -1,21 +1,23 @@
 # Verify
 
-Proves that the box's protection really works, by doing it: with test users and a known file, it restores from a snapshot, restores from the backups, takes an invited user through joining, runs test users into their memory and core maximums, puts a test database back from a snapshot, then destroys the machine and rebuilds it from the account.
+Proves that the box's protection really works, by doing it: with test users and a known file, it restores from a snapshot, restores from the backups, takes an invited user through joining, runs test users into their memory and core maximums, puts a test database back from a snapshot, publishes a test page on the web and fetches it, then destroys the machine and rebuilds it from the account.
 
 Run it after setup, and again whenever the admin wants proof.
 
 ## Tell the admin first
 
-The sixth proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
+The seventh proof **destroys the machine and rebuilds it from the backups.** For about ten minutes the box is gone and everyone connected is cut off. A backup is taken right before, so no saved work is lost, and programs people left running are stopped. The local snapshots taken before the rebuild are gone with the old data volume: afterwards each user has one new snapshot and the history builds up again from there. The backups in S3 keep their full history.
 
 The fourth proof keeps a core or more busy for half a minute, which people on the box may notice. With `--fill-pool` it also **fills the memory all users share until it runs out**: for about a minute the box is slow, and when the pool runs out the box ends the largest program running, which may be a real person's.
 
-On a box people are using, agree on a time, or leave those parts out. The first three proofs and the fifth disturb nobody.
+The sixth proof puts a test page on the internet for a minute or two, at the test user's own name, `tbverify.<the box's name>`.
+
+On a box people are using, agree on a time, or leave those parts out. The first three proofs, the fifth and the sixth disturb nobody.
 
 The script makes the choice explicit. It runs only with one of:
 
 - `--rebuild`: every proof. Pass it only after the admin has agreed to the machine being destroyed and rebuilt.
-- `--skip-rebuild`: every proof but the sixth.
+- `--skip-rebuild`: every proof but the seventh.
 
 Add `--fill-pool` only after the admin has agreed to the pool being filled. On a new box, before people use it, both are safe and worth doing.
 
@@ -33,14 +35,15 @@ Add `--region NAME` if the profile names none, `--deployment NAME` if the box is
 
 1. **A user restores a file from a local snapshot, without root.** The test user copies the known file out of their own snapshot.
 2. **A home is restored from S3 to a point before a change.** The known file is as it was, and a file made after that point is gone.
-3. **A new user joins by invite.** While the invite is pending, the password gives no shell, command, file transfer or forwarding, and other users still cannot sign in with a password. Something that is not a key is refused; a second key replaces the first; the first sign-in with the key ends the password. Inviting again replaces the password, and for a user with a key needs `--replace-keys` and removes that key. An invite that runs out takes its password and any unproven key with it. Locking a user ends their live session and keeps their home and backups.
+3. **A new user joins by invite.** While the invite is pending, the password gives no shell, command, file transfer or forwarding, and other users still cannot sign in with a password. Something that is not a key is refused; a second key replaces the first; the first sign-in with the key ends the password. Inviting again replaces the password, and for a user with a key needs `--replace-keys` and removes that key. An invite that runs out takes its password and any unproven key with it. Locking a user ends their live session and stops their database, their own service and their own timer, the database shut down and not killed; they no longer linger, status lists them as locked, and their home and backups are kept. A new invite starts their services again.
 4. **Memory and cores.** A test user's program that passes their most memory and swap is ended, at their own maximum; their other program and a second user's carry on. A test user who wants every core stays at their most cores, while a second user gets their share and an admin signs in. With `--fill-pool`, enough test users to want more than the pool and the swap together fill it: an admin signs in and works throughout, a backup finishes, one program is ended when the pool runs out, and status names it.
 5. **A user's own database is put back from a snapshot, without root.** The whole cluster goes back to the snapshot and runs, and an undo brings back the one it replaced. One database is written out of the snapshot while the user's own cluster stays as it is, and loads into a new database.
-6. **The machine is destroyed and the box restored from the account alone.** Afterwards the users connect with no SSH warning, have the same user numbers and own their files, and the address is the same. The test user's database is running with its data, started by nobody. No password works, and status names the user whose invite was pending. The limits, the kernel, swap and `/tmp` are as before.
+6. **A user's own web pages are served over HTTPS at their own name.** Before the test user turns their server on they have none, and their name answers "not found", the same as a name that is nobody's. Then a page they publish is fetched from this computer at their name, with a certificate that is checked; the name is found through DNS; port 80 redirects; the box's own name answers "not found"; the server listens on no network address, runs inside its owner's maximums, and is closed to other users; a configuration with a mistake is refused by `reload` while the page is still served; and after `disable` the name answers "not found" again. On a box that serves no web pages this proof instead checks that nothing answers on ports 80 and 443.
+7. **The machine is destroyed and the box restored from the account alone.** Afterwards the users connect with no SSH warning, have the same user numbers and own their files, and the address is the same. The test user's database is running with its data, started by nobody, and their page is served again with the certificate the box had before, so no new one was asked for. A user who was locked before the rebuild has their home back and nothing running. No password works, and status names the user whose invite was pending. The limits, the kernel, swap and `/tmp` are as before.
 
 Along the way it checks the safeguards: a user who is not root cannot reach the instance's credentials, the backup password, the box's own files, or anyone else's home or snapshots; folders that are left out of backups are absent from S3 and present in snapshots, and `.git` is in both; a delete made with the box's own credentials leaves the earlier version in the bucket; the box runs the generic kernel with its compressed swap cache, and swap; a user has their maximums and lingers; `/tmp` and `/var/tmp` are on the data volume; a user can write nowhere on the root disk; and neither `systemd-oomd` nor cron is installed.
 
-It checks a database of one's own: the test user has none until they turn one on, which they do without root; `psql` with nothing after it connects; it listens on no network address; another user can open neither its socket nor its files; it is in the snapshot and the backup; status lists it; and its owner turns it off and on with the data kept. The second proof also finds the database running after the restore, with the row it held at the chosen time.
+It checks a database of one's own: the test user has none until they turn one on, which they do without root; `psql` with nothing after it connects; it listens on no network address; another user can open neither its socket nor its files; it is in the snapshot and the backup; status lists it; and its owner turns it off and on with the data kept. The second proof also finds the database running after the restore, with the row it held at the chosen time, and the web server running with the page as it was then.
 
 It also checks the team folder and the programs: the test user is on the team and has their starting files; a file they make in `/srv/team` can be changed by another member, is in the folder's snapshot and in its backup, and is back after the rebuild; a shared repository can be made and pushed to; and Claude Code, Node, Rex, Codex, the browser, the compilers and git are installed, before and after the rebuild.
 

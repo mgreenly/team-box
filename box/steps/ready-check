@@ -1,6 +1,7 @@
 #!/bin/bash
 # The whole box, looked at once more before it reports ready: the mounts,
-# the team folder, swap, the limits and the backup secret. The limits and the
+# the team folder, swap, the limits, the backup secret, and that nothing
+# listens for the web on a box that serves no pages. The limits and the
 # status are printed into the build's log.
 
 set -euo pipefail
@@ -17,6 +18,11 @@ swapon --show=NAME --noheadings | grep -q . || { echo "no swap is in use"; exit 
 ! dpkg -s systemd-oomd >/dev/null 2>&1 || { echo "systemd-oomd is installed"; exit 1; }
 [ "$(stat -c %a /etc/team-box/backup.env)" = 600 ]
 systemctl is-active --quiet team-box-backup.timer
+# A box that serves no web pages has nothing listening for them.
+# shellcheck disable=SC1091
+if [ "$(. /etc/team-box/config; echo "${WEB:-no}")" = no ]; then
+  ! ss -ltnH | grep -qE ':(80|443) ' || { echo "something is listening on port 80 or 443, on a box that serves no web pages"; exit 1; }
+fi
 team-box-limits show
 team-box-status
 echo "ready"

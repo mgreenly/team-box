@@ -10,7 +10,9 @@ It needs only the AWS profile and the deployment name. Anyone with access to the
 - Every user, with the same username, user number, groups and admin rights.
 - Every home, and the team folder, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
 - The box's SSH identity, so nobody gets a warning when they connect.
-- The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again.
+- The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again, so what each had set to run starts by itself: their database, their web pages, their scheduled jobs.
+- On a box that serves web pages: the certificate it had, so no new one is asked for, and the front door. Every site that was on is served again.
+- Who was locked. A locked user's home comes back, and nothing of theirs is started.
 
 Invites do not come back. No password works on the restored box, and a user whose invite was still pending at the backup has to be invited again, with a new password. Any key they sent with the old password is removed, since it was never proven. `scripts/status` names them under INVITES.
 
@@ -50,7 +52,7 @@ If it prints a note that this copy of the repo is a different version from the o
 scripts/status --profile NAME
 ```
 
-Every user should be listed with a fresh snapshot and backup. Have a user connect and look at their files.
+Every user should be listed with a fresh snapshot and backup. Have a user connect and look at their files. On a box that serves web pages, WEB PAGES should say the front door is running and the certificate is good; if not, [status.md](status.md) says what to do.
 
 If it lists users under INVITES whose invite ended with the restore, tell the admin who they are, and invite each again with [add-user.md](add-user.md).
 

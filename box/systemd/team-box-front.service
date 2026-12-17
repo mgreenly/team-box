@@ -1,0 +1,9 @@
+[Unit]
+Description=team-box: the certificate and the front door for web pages, put in order
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/usr/local/sbin/team-box-front
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/team-box-front

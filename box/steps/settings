@@ -1,6 +1,6 @@
 #!/bin/bash
-# What the box keeps of how it was set up: its name and disks in
-# /etc/team-box/config, the four figures for swap, memory and cores in
+# What the box keeps of how it was set up: its name and disks, and whether
+# it serves web pages and under which name, in /etc/team-box/config, the four figures for swap, memory and cores in
 # /etc/team-box/limits, and the folders its commands write to.
 
 set -euo pipefail
@@ -18,6 +18,8 @@ DATA_DEVICE='$DATA_DEVICE'
 DATA_IOPS='$DATA_IOPS'
 DATA_THROUGHPUT='$DATA_THROUGHPUT'
 SWAP_DEVICE='$SWAP_DEVICE'
+WEB='${WEB:-no}'
+DOMAIN='${DOMAIN:-}'
 END
 cat > /etc/team-box/limits <<END
 # The size of the swap area, and the most swap, memory and cores one person

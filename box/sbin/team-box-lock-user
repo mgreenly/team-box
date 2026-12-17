@@ -1,8 +1,13 @@
 #!/bin/bash
 # Lock a user out, for when an invite may have reached the wrong person: lock
-# the password, remove every key and any pending invite, and end every live
-# session. Their home, snapshots and backups are kept. Inviting them again is
-# how they get back in.
+# the password, remove every key and any pending invite, stop everything
+# their own systemd runs and keep it stopped, and end every live session.
+# Their home, snapshots and backups are kept. Inviting them again is how they
+# get back in, and it starts their services as they were.
+#
+# The order matters. The door is shut first. Their services are then stopped
+# by systemd, so a database writes everything out, and only after that is
+# whatever remains ended outright.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
@@ -21,6 +26,8 @@ rm -f "$INVITES/$name"
 forget_lost_invite "$name"
 sync_invites
 clear_keys "$name"
+mark_locked "$name"
+stop_for_good "$name"
 end_sessions "$name"
 
-echo "locked $name: no password, no key, no session; their home and backups are kept"
+echo "locked $name: no password, no key, no session, and nothing of theirs running or starting at boot; their home and backups are kept"

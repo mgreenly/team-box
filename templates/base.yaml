@@ -50,11 +50,20 @@ Parameters:
     Type: String
     Default: '60'
     Description: The record's TTL in seconds, 900 at the zone's apex and 60 on a subdomain.
+  Web:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['no', 'yes', staging]
+    Description: >-
+      Whether the box serves web pages. yes opens ports 80 and 443, creates
+      the wildcard record and lets the box prove its names to Let's Encrypt.
+      staging is the same with a test certificate, for testing this repo.
   RepoVersion:
     Type: String
 
 Conditions:
   CreateRecord: !Not [!Equals [!Ref HostedZoneId, '']]
+  ServeWeb: !Not [!Equals [!Ref Web, 'no']]
 
 Resources:
   Vpc:
@@ -115,7 +124,7 @@ Resources:
   SecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: !Sub '${Deployment}: SSH only'
+      GroupDescription: !Sub '${Deployment}: SSH, and the web when the box serves pages'
       VpcId: !Ref Vpc
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -125,6 +134,28 @@ Resources:
       Tags:
         - Key: Name
           Value: !Ref Deployment
+
+  # Open to anyone, and only on a box that serves web pages: port 443 for the
+  # pages, and port 80, which only redirects to 443.
+  WebIngressHttp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: ServeWeb
+    Properties:
+      GroupId: !Ref SecurityGroup
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      CidrIp: 0.0.0.0/0
+
+  WebIngressHttps:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: ServeWeb
+    Properties:
+      GroupId: !Ref SecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
 
   # The machine is launched on this interface. It carries the public address
   # from the first moment of boot and keeps it across rebuilds.
@@ -159,6 +190,19 @@ Resources:
     Properties:
       HostedZoneId: !Ref HostedZoneId
       Name: !Ref Domain
+      Type: A
+      TTL: !Ref RecordTtl
+      ResourceRecords:
+        - !Ref Address
+
+  # Every name under the box's own, for each user's web address. One record
+  # covers them all, so none is made for a user.
+  WildcardRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: ServeWeb
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub '*.${Domain}'
       Type: A
       TTL: !Ref RecordTtl
       ResourceRecords:
@@ -226,6 +270,37 @@ Resources:
                   - s3:GetBucketLocation
                 Resource: !GetAtt Bucket.Arn
 
+  # On a box that serves web pages, the box proves its names to Let's Encrypt
+  # through DNS. It may write one record, the TXT record of that proof, in the
+  # one zone, and nothing else there. Finding the zone and waiting for the
+  # change need the two rights above it, which AWS cannot narrow: the first
+  # shows the names of the account's zones.
+  BoxCertificatePolicy:
+    Type: AWS::IAM::Policy
+    Condition: ServeWeb
+    Properties:
+      PolicyName: certificate-proof
+      Roles:
+        - !Ref BoxRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: route53:ListHostedZones
+            Resource: '*'
+          - Effect: Allow
+            Action: route53:GetChange
+            Resource: arn:aws:route53:::change/*
+          - Effect: Allow
+            Action: route53:ChangeResourceRecordSets
+            Resource: !Sub 'arn:aws:route53:::hostedzone/${HostedZoneId}'
+            Condition:
+              ForAllValues:StringEquals:
+                route53:ChangeResourceRecordSetsNormalizedRecordNames:
+                  - !Sub '_acme-challenge.${Domain}'
+                route53:ChangeResourceRecordSetsRecordTypes:
+                  - TXT
+
   BoxProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
@@ -253,6 +328,7 @@ Resources:
         default_quota=${DefaultQuota}
         domain=${Domain}
         hosted_zone=${HostedZoneId}
+        web=${Web}
         version=${RepoVersion}
 
 Outputs:

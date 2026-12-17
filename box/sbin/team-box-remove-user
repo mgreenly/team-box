@@ -18,6 +18,7 @@ lock_invites
 rm -f "$INVITES/$name"
 forget_lost_invite "$name"
 sync_invites
+unmark_locked "$name"
 loginctl disable-linger "$name" 2>/dev/null || true
 pkill -KILL -u "$name" || true
 sleep 1
@@ -31,6 +32,8 @@ rm -rf "${SNAPSHOTS:?}/$name" "${VAR:?}/usage/$name"
 grep -v "^$name " "$STATE/quotas" > "$STATE/quotas.new" || true
 mv "$STATE/quotas.new" "$STATE/quotas"
 write_btrbk_conf
+rm -rf "${WEB_SOCKETS:?}/$name"
+write_web_folders
 
 ids=$(restic snapshots --json --host "$DEPLOYMENT" | python3 /opt/team-box/snapshots.py list "user:$name" | awk '{ print $1 }' || true)
 if [ -n "$ids" ]; then

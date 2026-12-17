@@ -14,7 +14,7 @@ Required:
 
 - **The AWS profile name.**
 - **The region**, only if the profile names none.
-- **The first admin's username** on the box: lowercase letters, digits and dashes, starting with a letter. Usually their own short name.
+- **The first admin's username** on the box: lowercase letters, digits and dashes, starting with a letter and not ending with a dash. Usually their own short name.
 - **The first admin's SSH public key**: the path of their `.pub` file, usually `~/.ssh/id_ed25519.pub`. If it is anywhere other than `~/.ssh/`, the private half, the same path without `.pub`, is not where SSH looks by itself: add `--ssh-key` with that path to this and every other script, or they cannot sign in to the box.
 
 Optional. Mention each once, with its default, and take the default unless the admin wants otherwise:
@@ -28,6 +28,18 @@ Optional. Mention each once, with its default, and take the default unless the a
 | A disk quota for each new user: the most disk space their home can use, such as `20G`. | `--default-quota` | none |
 
 If the admin gives a domain, ask whether to create a name on it for the box, and propose the box's name as the subdomain: for the box `team-box` and the domain `example.com`, the name `team-box.example.com`. They may choose another subdomain, or the domain itself. Pass the whole name: `--domain team-box.example.com`.
+
+**Web pages.** If the box gets a name in a domain this AWS account manages, ask one more question, in these words or close to them:
+
+> Should people on this box be able to publish web pages from it?
+>
+> If yes, the box is open to the internet on the web's two ports, 80 and 443, as well as SSH. Each user gets an address of their own, `https://<their username>.<the box's name>/`, and any user can turn their own web server on and publish there, with no step by you. What they publish comes from your AWS account. Nobody's is on until they turn it on.
+>
+> If no, the box is open on SSH only, and nobody can publish from it.
+>
+> This cannot be changed after the box is built. The default is yes.
+
+On a no, add `--no-web`. On a yes, add nothing. A box with no name, or with a name this account does not manage, cannot serve pages: the plan in step 6 says so, and there is nothing to ask.
 
 The size of the machine comes next, in steps 4 and 5.
 
@@ -128,6 +140,8 @@ scripts/setup --profile NAME --admin-user NAME --admin-key ~/.ssh/id_ed25519.pub
 
 Add the options the admin chose. Show the admin all of what it prints: what will be created, where, how the machine divides between the system and the people, and the rough monthly cost. Its memory figures are estimated before the build: the machine reports a few percent less than its size, and the box prints the real figures when it is up. A figure outside its range stops it, with the range named; ask the admin again.
 
+The plan says whether the box will serve web pages, and what that opens and creates. Read that part to the admin as it is printed, so the go-ahead covers it.
+
 If a domain was given, the plan says whether the DNS record will be created. If it will not be, tell the admin plainly: this AWS account does not manage that domain, so the box will be reached by its address, and the name works only if they own the domain and have whoever manages it point it at the address. A made-up name cannot work.
 
 Ask for a go-ahead. Build only after the admin gives one.
@@ -147,6 +161,7 @@ It creates everything, waits until the box has set itself up, restarted once and
 When it ends with "The box is up", give the admin, exactly as printed:
 
 - **The address**, and the name if there is one.
+- **The web address**, when the box serves pages: each user's own pages are at `https://<username>.<the box's name>/` once they turn their server on. Nothing is served until someone does.
 - **How to connect**: the `ssh` line. It uses the name only when the DNS record was created; otherwise it uses the address, which always works.
 - **The backup password.** It is printed this once. Tell the admin to store it somewhere safe, such as a password manager. It opens the backups without the box. A copy stays in the AWS account, in Secrets Manager, so losing it is not fatal while they can sign in to the account.
 - **How the machine divides**, as the box measured it.
@@ -193,7 +208,9 @@ If the cause of a build failure is unclear, run step 7 again with `--keep-failed
 
 All of it is tagged `team-box-deployment` with the deployment name, in two CloudFormation stacks:
 
-- `NAME-base`: a small network of its own, a fixed public address, a private S3 bucket for backups, the backup password in Secrets Manager, the role the box uses to reach the bucket, the deployment's settings in Parameter Store, and the DNS record when the account holds the zone.
+- `NAME-base`: a small network of its own, a fixed public address, a private S3 bucket for backups, the backup password in Secrets Manager, the role the box uses to reach the bucket, the deployment's settings in Parameter Store, and the DNS record when the account holds the zone. On a box that serves web pages also: ports 80 and 443 open to anyone, a second DNS record for every name under the box's, and one right for the role, to write the DNS record that proves the box's names to Let's Encrypt.
+
+The certificate itself is asked for by the box as it builds. If Let's Encrypt cannot be reached or refuses, the box is still built, and [status.md](status.md) says the front door is not running and what to do.
 - `NAME-machine`: the machine, its encrypted data volume and its encrypted swap disk.
 
 The split is what lets the machine be destroyed and rebuilt while the backups and the address stay.

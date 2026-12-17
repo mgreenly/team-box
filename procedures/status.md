@@ -18,7 +18,11 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
 
 - Under INVITES, when there are any: each invite still waiting for its user's key, with the time left, and each user whose invite was ended by a restore of the box. A user just invited has no snapshot or backup yet, so their line is OVERDUE until the next hourly run.
 
+- Under LOCKED, when there are any: each user who was locked out with [lock-user.md](lock-user.md). Nothing of theirs runs until they are invited again.
+
 - Under DATABASES, when there are any: each user who has a PostgreSQL database of their own, and whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice and needs nothing done.
+
+- Under WEB PAGES: whether the box serves web pages. If it does: the address each user has, whether the front door is running, the certificate's last day, and each user who has set a web server up, with whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice.
 
 Under MEMORY AND CORES, over the period:
 
@@ -45,6 +49,10 @@ These come from a record the box makes every hour, so a peak or an ended program
 - **"the last run that installs and updates the programs failed":** one of Claude Code, Node, Rex or Codex could not be installed or updated, most often because its vendor's site could not be reached. Nobody's files are at risk, and the run tries again every day. If the line is still there the next day, connect as an admin and read `sudo journalctl -u team-box-programs.service`, which names the program and the reason.
 - **"security updates were applied and need a restart":** Debian installed a new kernel, and the box runs the old one until it is restarted. Everyone is told at sign-in. A restart ends everyone's sessions and stops their programs, so agree a moment with the team; then an admin connects and runs `sudo reboot`. The box is back within a few minutes, and the line is gone.
 - **"the last daily run of Debian's security updates failed":** nobody's files are at risk, and the run tries again the next day. If the line is still there then, connect as an admin and read `sudo journalctl -u apt-daily-upgrade.service`.
+- **"the front door NOT RUNNING" or "the certificate NONE YET":** nobody's pages are being served. The box tries by itself every hour. To try now and see the reason, connect as an admin and run `sudo team-box-front`. The usual reasons are that Let's Encrypt could not be reached, or that it has given this name as many certificates as it allows in one week, which passes by itself. Nobody's files are at risk.
+- **"the certificate ... SHOULD HAVE BEEN RENEWED" or "ENDED":** the box renews it by itself about 30 days before its last day, and that has been failing. Connect as an admin and read `sudo journalctl -u certbot.service`, then try with `sudo certbot renew`. Once it has ended, browsers refuse every page on the box.
+- **"a test certificate":** the box was set up for testing this repo, and browsers refuse its pages. A box for real use is set up without `--test-certificate`.
+- **A user under LOCKED:** nothing to do unless they should be let back in; then invite them again with [add-user.md](add-user.md).
 - **An invite "waiting for their key":** the user has not finished joining. If time is short, remind them; if it ran out, invite them again with [add-user.md](add-user.md).
 - **"their invite ended when the box was restored":** invite them again with [add-user.md](add-user.md).
 - **It cannot connect:** its message says what to check: the SSH key on this computer, the admin name (`--as NAME`), and the range of addresses allowed to connect.

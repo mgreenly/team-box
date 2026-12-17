@@ -1,0 +1,12 @@
+# Weekly, new log files for one person's own web server, so its logs never
+# hold more than two weeks. On with the server, off with it.
+
+[Unit]
+Description=Weekly, new log files for my own web server (team-box-web)
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

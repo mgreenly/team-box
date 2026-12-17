@@ -1,6 +1,8 @@
 #!/bin/bash
-# Lock a user out of the box: no password, no key, no live session. Their
-# home, snapshots and backups are kept. Inviting them again lets them back in.
+# Lock a user out of the box: no password, no key, no live session, and none
+# of their services running, now or after a restart. Their home, snapshots
+# and backups are kept. Inviting them again lets them back in, and starts
+# their services as they were.
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -37,4 +39,5 @@ box_sudo "team-box-lock-user $(quoted "$user")" ||
 
 say ""
 say "'$user' cannot get in: their password and keys no longer work, and their sessions were ended."
-say "To let them back in, invite them again: procedures/add-user.md."
+say "Everything they had running is stopped and stays stopped: their database, their web pages and their own services."
+say "To let them back in, invite them again: procedures/add-user.md. Their services then start as they were."

@@ -1,7 +1,8 @@
 #!/bin/bash
-# Prove that snapshots, backup, restore, invites, the limits on memory and cores
-# and a person's own database work, with test users and a known file. The test users and their data are removed
-# at the end.
+# Prove that snapshots, backup, restore, invites, locking, the limits on memory
+# and cores, a person's own database and a person's own web pages work, with
+# test users and a known file. The test users and their data are removed at
+# the end.
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -10,8 +11,8 @@ usage() {
   cat <<TXT
 usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] [--deployment NAME] [options]
 
-  --rebuild        run every proof; the sixth destroys and rebuilds the machine
-  --skip-rebuild   leave out the sixth proof
+  --rebuild        run every proof; the seventh destroys and rebuilds the machine
+  --skip-rebuild   leave out the seventh proof
   --fill-pool      in the fourth proof, also fill the memory all users share until it
                    runs out; the box is slow for a minute, and the largest program
                    running then is ended, which may be a real person's
@@ -21,12 +22,15 @@ usage: scripts/verify [--profile NAME] --rebuild|--skip-rebuild [--region NAME] 
 Proves:
   1. a user restores a file from a local snapshot, without root
   2. a user's home is restored from the backup to a point before a change
-  3. a new user joins by invite, and invites end, renew and lock as they should
+  3. a new user joins by invite, and invites end and renew as they should; a
+     locked user has nothing left running, and is let back in by an invite
   4. one person's memory and cores stop at their maximums, and nobody else is
      touched; with --fill-pool, the box stays usable when the shared pool runs out
   5. a user's own database is put back from a snapshot, whole, and one database
      of it written out, without root
-  6. the machine is destroyed and the box restored from the account alone
+  6. a user's own web pages are served over HTTPS at their own name, and stop
+     being served when they turn them off
+  7. the machine is destroyed and the box restored from the account alone
 and checks the box's safeguards along the way.
 TXT
   exit 2
@@ -35,7 +39,7 @@ TXT
 parse "profile region deployment as ssh-key" "rebuild skip-rebuild fill-pool" "$@"
 begin
 if [ "${OPT_rebuild:-}" = "${OPT_skip_rebuild:-}" ]; then
-  die "Say whether the sixth proof may run: it destroys the machine and rebuilds it from the backups." \
+  die "Say whether the seventh proof may run: it destroys the machine and rebuilds it from the backups." \
     "Add --rebuild once the admin has agreed to that, or --skip-rebuild to leave it out. procedures/verify.md explains what to tell the admin."
 fi
 load_settings
@@ -84,6 +88,40 @@ db() {
 
 backup() {
   box_sudo team-box-backup || die "A snapshot and backup run failed on the box. Its reason is above." "Follow procedures/status.md, fix the cause, and run verify again."
+}
+
+# The test user's web pages, on a box that serves them. They are fetched from
+# this computer, at the test user's own name; the name is pointed at the
+# box's address here, so the checks do not wait on DNS, and one check further
+# down looks the name up for real. A test certificate (setup's
+# --test-certificate) is one no browser trusts, so it is not checked against
+# the certificate authorities; every other is.
+serves=no
+[ "${SET_web:-no}" = no ] || serves=yes
+site=$tester.${SET_domain:-}
+web_trust=""
+[ "${SET_web:-no}" != staging ] || web_trust=-k
+
+# web NAME PATH: fetch https://NAME/PATH; prints the status, and leaves what
+# came back in $WORK/web-body.
+web() {
+  # shellcheck disable=SC2086
+  curl -s -m 20 $web_trust --resolve "$1:443:$ADDRESS" -o "$WORK/web-body" -w '%{http_code}' "https://$1/$2" || true
+}
+
+# web_is STATUS NAME PATH [TEXT]: the fetch gives that status, and that text
+# when one is given. It waits for a server that is still starting or stopping.
+web_is() {
+  for _ in 1 2 3 4 5 6; do
+    if [ "$(web "$2" "$3")" = "$1" ] && { [ -z "${4:-}" ] || grep -qxF "$4" "$WORK/web-body"; }; then return 0; fi
+    sleep 3
+  done
+  return 1
+}
+
+# The certificate the box holds, by its fingerprint.
+certificate() {
+  box_sudo "openssl x509 -noout -fingerprint -sha256 -in /etc/letsencrypt/live/$SET_domain/cert.pem"
 }
 
 # The file the test user puts in the team folder.
@@ -175,6 +213,23 @@ db "insert into known values ('one')" || true
 # shellcheck disable=SC2034 # read inside eval
 tester_uid=$(as_tester 'id -u')
 
+# Nobody has a web server until they turn one on, either. What the test
+# user's name answers before that is kept, with what a name that is nobody's
+# answers. Then the test user turns theirs on and publishes a page, so that
+# every backup and restore below carries both.
+no_web=no
+as_tester '[ ! -e ~/.config/team-box/nginx ] && [ ! -e ~/www ] && ! pgrep -u "$USER" -x nginx' > /dev/null && no_web=yes
+if [ "$serves" = yes ]; then
+  # shellcheck disable=SC2034 # read inside eval
+  off_status=$(web "$site" "")
+  cp "$WORK/web-body" "$WORK/web-off"
+  # shellcheck disable=SC2034 # read inside eval
+  nobody_status=$(web "tbnobody.$SET_domain" "")
+  cp "$WORK/web-body" "$WORK/web-nobody"
+  as_tester 'team-box-web enable' > "$WORK/web-enable" 2>&1 || true
+  as_tester 'echo one > ~/www/known.html'
+fi
+
 as_tester '
   mkdir -p project/.git project/node_modules skipped .cache
   echo one > known.txt
@@ -189,6 +244,7 @@ backup
 before_change=$(box_ssh "$admin" "date -u +%Y-%m-%dT%H:%M:%S")
 sleep 2
 as_tester 'echo two > known.txt; echo new > later.txt'
+[ "$serves" = no ] || as_tester 'echo two > ~/www/known.html'
 db "update known set value = 'two'" || true
 
 # ------------------------------------------------------------------ proof 1
@@ -364,6 +420,10 @@ check "the known file is as it was before the change" as_tester '[ "$(cat ~/know
 check "a file created after that point did not survive" as_tester '[ ! -e ~/later.txt ]'
 check "the test user's database is running again, and holds the row as it was before the change" \
   eval '[ "$(db "select value from known")" = one ]'
+if [ "$serves" = yes ]; then
+  check "the test user's web server is running again, and serves the page as it was before the change" \
+    web_is 200 "$site" known.html one
+fi
 check "the test user owns their restored files" as_tester \
   '[ "$(stat -c %U ~)" = "$USER" ] && [ "$(stat -c %U ~/known.txt)" = "$USER" ] && [ "$(stat -c %a ~)" = 700 ]'
 check "the replaced home was kept aside, and is deleted on confirmation" box_sudo "team-box-restore-user --confirm $tester"
@@ -419,6 +479,17 @@ check "and a key enrolled but never proven is removed" refused as_invitee key4
 password=$(invite)
 invitee_password "$password" < "$WORK/key5.pub" > /dev/null 2>&1 || true
 as_invitee key5 > /dev/null 2>&1 || true
+# What a locked user must lose: a database, a service of their own and a
+# timer of their own, each set to start at boot.
+as_invitee key5 '
+  team-box-db enable
+  mkdir -p ~/.config/systemd/user
+  printf "%s\n" "[Service]" "ExecStart=/bin/sleep infinity" "[Install]" "WantedBy=default.target" > ~/.config/systemd/user/tbverify.service
+  printf "%s\n" "[Timer]" "OnCalendar=minutely" "[Install]" "WantedBy=timers.target" > ~/.config/systemd/user/tbverify.timer
+  systemctl --user daemon-reload
+  systemctl --user enable --now tbverify.service tbverify.timer' > /dev/null 2>&1 || true
+check "before the lock, the user's database, their own service and their own timer are running" box_sudo \
+  "sh -c 'pgrep -u $invitee -x postgres && pgrep -u $invitee -x sleep && systemctl --user -M $invitee@ is-active tbverify.timer'"
 backup > /dev/null
 SSH_IDENTITY=$WORK/key5 box_ssh "$invitee" 'sleep 120' < /dev/null > /dev/null 2>&1 &
 session=$!
@@ -426,12 +497,22 @@ sleep 5
 check "a live session is running before the lock" box_sudo "pgrep -u $invitee"
 check "locking the user succeeds" box_sudo "team-box-lock-user $invitee"
 sleep 2
-check_not "lock ends the live session" box_sudo "pgrep -u $invitee"
+check_not "lock ends the live session, and everything else they had running" box_sudo "pgrep -u $invitee"
 kill "$session" 2> /dev/null || true
 wait "$session" 2> /dev/null || true
+check "their database was shut down, not killed" eval \
+  'box_sudo "runuser -u $invitee -- sh -c \"/usr/lib/postgresql/*/bin/pg_controldata /home/$invitee/.local/share/team-box/postgres\"" | grep -q "shut down"'
+check "they no longer linger, so nothing of theirs starts when the box restarts" box_sudo \
+  "sh -c '[ ! -e /var/lib/systemd/linger/$invitee ] && ! systemctl is-active --quiet user@\$(id -u $invitee).service'"
+check "status lists them as locked" eval 'grep -q "^$invitee .*locked" <<< "$(output box_sudo team-box-status)"'
 check "and the key no longer works" refused as_invitee key5
 check "and the home is kept" box_sudo "test -d /data/home/$invitee"
 check "and so are the backups" eval 'box_sudo "team-box-restic snapshots --host $DEPLOYMENT --tag user:$invitee" | grep -q "/home/$invitee"'
+password=$(invite)
+sleep 5
+check "a new invite lets a locked user's services start again, as they were set to" box_sudo \
+  "sh -c '[ -e /var/lib/systemd/linger/$invitee ] && pgrep -u $invitee -x postgres && pgrep -u $invitee -x sleep'"
+check_not "and status no longer lists them as locked" eval 'grep -q "^$invitee .*locked" <<< "$(output box_sudo team-box-status)"'
 say ""
 
 # ------------------------------------------------------------------ proof 4
@@ -626,15 +707,78 @@ check "nothing of the copy is left behind" as_tester \
   '[ -z "$(ls -d /tmp/team-box-db.* 2> /dev/null)" ] && [ "$(pgrep -u "$USER" -c -f "[b]in/postgres -D")" = 1 ]'
 say ""
 
-if [ "${OPT_skip_rebuild:-}" = yes ]; then
-  say "Proof 6: left out, as asked"
+# ------------------------------------------------------------------ proof 6
+
+if [ "$serves" = no ]; then
+  say "Proof 6: left out, since this box serves no web pages"
+  check "nothing answers on ports 80 and 443" eval \
+    '! curl -s -m 8 -o /dev/null "http://$ADDRESS/" && ! curl -sk -m 8 -o /dev/null "https://$ADDRESS/"'
+  check "no web server is installed, and the command says the box serves no pages" as_tester \
+    '[ ! -e /usr/sbin/nginx ] && team-box-web status | grep -q "serves no web pages" && ! team-box-web enable'
 else
-  say "Proof 6: the machine is destroyed and the box restored from the account alone"
+  say "Proof 6: a user's own web pages are served over HTTPS at their own name"
+  check "a user who has not turned a web server on has none: no program, no configuration and no ~/www" [ "$no_web" = yes ]
+  check "and their name answered \"not found\", the same answer as a name that is nobody's" eval \
+    '[ "$off_status" = 404 ] && [ "$nobody_status" = 404 ] && cmp -s "$WORK/web-off" "$WORK/web-nobody"'
+  check "the test user turned theirs on without root, and was told their address" grep -q "https://$site/" "$WORK/web-enable"
+  if [ -z "$web_trust" ]; then
+    check "a page they published is served at their own name, over HTTPS, with a certificate browsers accept" \
+      web_is 200 "$site" known.html one
+  else
+    check "a page they published is served at their own name, over HTTPS (a test certificate, so not checked against the authorities)" \
+      web_is 200 "$site" known.html one
+  fi
+  check "the name is found through DNS, with no record made for the user" eval \
+    '(for _ in 1 2 3 4 5 6; do [ "$(curl -s -m 20 $web_trust -o /dev/null -w "%{http_code}" "https://$site/known.html")" = 200 ] && exit 0; sleep 10; done; exit 1)'
+  check "the certificate is for the box's name and every name under it" eval \
+    'box_sudo "openssl x509 -noout -ext subjectAltName -in /etc/letsencrypt/live/$SET_domain/cert.pem" | grep -q "DNS:\*\.$SET_domain"'
+  check "port 80 sends the visitor on to HTTPS" eval \
+    '[ "$(curl -s -m 20 --resolve "$site:80:$ADDRESS" -o /dev/null -w "%{http_code} %{redirect_url}" "http://$site/known.html")" = "301 https://$site/known.html" ]'
+  check "the box's own name, with no user in front, answers \"not found\"" web_is 404 "$SET_domain" ""
+  check "the server listens on no network address" as_tester '! ss -ltnpH | grep -q nginx'
+  check "it runs as its owner, inside their own maximums of memory and cores" as_tester \
+    'grep -q "/user-$(id -u).slice/.*team-box-nginx.service" /proc/$(pgrep -u "$USER" -o -x nginx)/cgroup'
+  check "another user cannot open its socket, its configuration, its logs or its files" box_ssh "$admin" \
+    "! ls /run/team-box-web/$tester && ! ls /home/$tester/www && ! ls /home/$tester/.config/team-box/nginx && ! ls /home/$tester/.local/state/team-box/nginx"
+  check "it is in the snapshot and in the backup" eval \
+    'as_tester "[ -f \$(ls -d /data/snapshots/\$USER/*/ | tail -n 1)/www/known.html ]" &&
+     box_sudo "team-box-restic ls --host $DEPLOYMENT --tag user:$tester latest" | grep -q "/home/$tester/.config/team-box/nginx/nginx.conf"'
+  check "status says the box serves pages, with its certificate, and lists the server as running" eval \
+    'out=$(output box_sudo team-box-status); grep -q "^the front door  *running" <<< "$out" && grep -q "^the certificate  *good until" <<< "$out" && grep -A 20 "^WEB PAGES" <<< "$out" | grep -q "^$tester  *running"'
+  as_tester 'cp ~/.config/team-box/nginx/nginx.conf ~/nginx.conf.good; echo "not a setting;" >> ~/.config/team-box/nginx/nginx.conf'
+  out=$(output as_tester 'team-box-web reload')
+  check "a configuration with a mistake is refused by reload, which names the line" eval \
+    'grep -q "unknown directive" <<< "$out" && grep -q "nothing was changed" <<< "$out"'
+  check "and the server goes on serving with the configuration it had" web_is 200 "$site" known.html one
+  as_tester 'mv ~/nginx.conf.good ~/.config/team-box/nginx/nginx.conf; echo three > ~/www/later.html'
+  check "a right one is applied by reload, and a new page is served with no reload at all" eval \
+    'as_tester "team-box-web reload" > /dev/null && web_is 200 "$site" later.html three'
+  check "its owner turns it off, no program of it is left, and the name answers \"not found\" again" eval \
+    'as_tester "team-box-web disable && ! pgrep -u \$USER -x nginx" > /dev/null && web_is 404 "$site" known.html && cmp -s "$WORK/web-body" "$WORK/web-nobody"'
+  check "and on again, with the pages kept" eval 'as_tester "team-box-web enable" > /dev/null && web_is 200 "$site" known.html one'
+fi
+say ""
+
+# ------------------------------------------------------------------ proof 7
+
+if [ "${OPT_skip_rebuild:-}" = yes ]; then
+  say "Proof 7: left out, as asked"
+else
+  say "Proof 7: the machine is destroyed and the box restored from the account alone"
   uid_before=$(as_tester 'id -u')
   # An invite left pending, which the rebuild must end.
   # shellcheck disable=SC2034 # read inside eval
   pending=$(invite)
   as_tester "echo survives > before-rebuild.txt; echo survives > $team_file"
+  # A locked user, with a service of their own set to start at boot: the
+  # rebuild must bring their home back and start nothing of theirs.
+  as_user tbload1 '
+    mkdir -p ~/.config/systemd/user
+    printf "%s\n" "[Service]" "ExecStart=/bin/sleep infinity" "[Install]" "WantedBy=default.target" > ~/.config/systemd/user/tbverify.service
+    systemctl --user daemon-reload
+    systemctl --user enable --now tbverify.service' > /dev/null 2>&1 || true
+  box_sudo "team-box-lock-user tbload1" > /dev/null
+  [ "$serves" = no ] || certificate_before=$(certificate)
   backup
   destroy_machine
   if ! build_machine restore; then
@@ -664,6 +808,15 @@ else
     eval 'grep -q "^$invitee .*invite them again" <<< "$(output box_sudo team-box-status)"'
   check "the test user's database is running, with its data, and nobody started it" \
     eval '[ "$(db "select value from known")" = four ] && [ "$(db "select value from item" shop)" = second ]'
+  check "a user who was locked is still locked: their home is back, and nothing of theirs is running or set to start" box_sudo \
+    "sh -c '[ -f /home/tbload1/.config/systemd/user/tbverify.service ] && ! pgrep -u tbload1 && [ ! -e /var/lib/systemd/linger/tbload1 ]'"
+  check "and status lists them as locked" eval 'grep -q "^tbload1 .*locked" <<< "$(output box_sudo team-box-status)"'
+  if [ "$serves" = yes ]; then
+    check "the test user's page is served again at their name, and nobody started their server" web_is 200 "$site" known.html one
+    check "with the certificate the box had before, so no new one was asked for" [ "$(certificate)" = "$certificate_before" ]
+    check "and the front door and the certificate are in order by status" eval \
+      'out=$(output box_sudo team-box-status); grep -q "^the front door  *running" <<< "$out" && grep -q "^the certificate  *good until" <<< "$out"'
+  fi
   check "the limits are in place, and the users linger" as_tester '
     [ "$(cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max)" != max ] &&
     [ -f /var/lib/systemd/linger/$USER ]'

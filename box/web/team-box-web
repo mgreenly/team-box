@@ -1,0 +1,178 @@
+#!/bin/bash
+# A person's own web server, run by that person with no root. It is nginx,
+# run by a service of their own, with its configuration, logs and files in
+# their home, so the hourly snapshots and backups hold them with everything
+# else there. Nobody has one until they ask: "enable" makes it.
+#
+# The box's front door forwards https://<username>.<the box's name>/ to the
+# person's server, over a socket in a folder only the two of them can open.
+
+set -euo pipefail
+
+SERVICE=team-box-nginx.service
+LOGS=team-box-web-logs.timer
+FILES=/opt/team-box/web
+NGINX=/usr/sbin/nginx
+
+die() {
+  echo "team-box-web: $1" >&2
+  [ -z "${2:-}" ] || echo "What to do: $2" >&2
+  exit 1
+}
+
+usage() {
+  cat >&2 <<EOF
+usage: team-box-web enable     set your web server up if it is not, start it, and have it start at boot
+       team-box-web disable    stop it, and stop it starting at boot; your files and configuration are kept
+       team-box-web status     whether it is set up, whether it runs, and your address
+       team-box-web reload     check your configuration and apply it; says what is wrong when the check fails
+EOF
+  exit 2
+}
+
+[ "$(id -u)" -ne 0 ] || die "this is run by a person for their own web server, never as root" "run it again without sudo"
+USER=$(id -un)
+HOME=$(getent passwd "$USER" | cut -d: -f6)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+
+# WEB, DOMAIN: whether this computer serves web pages, and its name.
+WEB=no
+DOMAIN=""
+# shellcheck disable=SC1091
+. /etc/team-box/config
+WEB=${WEB:-no}
+
+CONFIG=$HOME/.config/team-box/nginx/nginx.conf
+STATE=$HOME/.local/state/team-box/nginx
+WWW=$HOME/www
+SOCKETS=/run/team-box-web/$USER
+ADDRESS=https://$USER.$DOMAIN/
+
+# Stop unless this computer serves pages and this person can have a site.
+need_web() {
+  [ "$WEB" != no ] ||
+    die "this computer serves no web pages" \
+      "nothing can be turned on here. It is decided when the computer is set up; ask the admin if you need it"
+  [[ $USER != *- ]] ||
+    die "your username, $USER, ends with a dash, and a web address cannot: yours would be $USER.$DOMAIN, which no browser accepts" \
+      "ask the admin for an account whose name does not end with a dash"
+  [ -d "$XDG_RUNTIME_DIR" ] ||
+    die "your session has no runtime folder, which your own services need" "sign in to this computer by SSH as yourself and run it there"
+  [ -d "$SOCKETS" ] && [ -w "$SOCKETS" ] ||
+    die "the folder your server's socket goes in, $SOCKETS, is missing or is not yours" "ask the admin: it is made when an account is added"
+}
+
+exists() {
+  [ -f "$CONFIG" ]
+}
+
+need_server() {
+  exists || die "your web server is not set up" "set it up and start it with: team-box-web enable"
+}
+
+running() {
+  systemctl --user is-active --quiet "$SERVICE"
+}
+
+starts_at_boot() {
+  systemctl --user is-enabled --quiet "$SERVICE" 2> /dev/null
+}
+
+# Check the configuration the way the server would read it. Prints what
+# nginx said, and fails, when it is wrong. Nothing running is touched.
+check() {
+  mkdir -p "$STATE/tmp"
+  "$NGINX" -t -q -c "$CONFIG" -e "$STATE/error.log" -g "pid $XDG_RUNTIME_DIR/team-box-nginx.pid;" 2>&1
+}
+
+case ${1:-} in
+  enable)
+    [ $# -eq 1 ] || usage
+    need_web
+    if ! exists && [ ! -e "$WWW" ]; then
+      mkdir -p "$WWW"
+      sed -e "s|@USER@|$USER|g" "$FILES/index.html" > "$WWW/index.html"
+      echo "made $WWW, with a first page in it"
+    fi
+    if ! exists; then
+      mkdir -p "$(dirname "$CONFIG")" "$STATE/tmp"
+      sed -e "s|@HOME@|$HOME|g; s|@USER@|$USER|g; s|@DOMAIN@|$DOMAIN|g; s|@RUNTIME@|$XDG_RUNTIME_DIR|g" \
+        "$FILES/nginx.conf" > "$CONFIG.new"
+      mv "$CONFIG.new" "$CONFIG"
+      echo "wrote your server's configuration, $CONFIG"
+    fi
+    problem=$(check) ||
+      {
+        echo "$problem" >&2
+        die "your configuration, $CONFIG, has a mistake, so the server was not started" \
+          "the line above names the file and the line. Fix it, then run: team-box-web enable"
+      }
+    systemctl --user enable --quiet "$SERVICE" "$LOGS"
+    systemctl --user start "$LOGS"
+    systemctl --user start "$SERVICE" ||
+      die "your web server did not start" "read why with: journalctl --user -u $SERVICE -n 30, and: tail $STATE/error.log"
+    echo "your web server is running, and starts when this computer does"
+    echo "your address: $ADDRESS"
+    echo "it serves the files in $WWW; everything there is public"
+    ;;
+
+  disable)
+    [ $# -eq 1 ] || usage
+    need_server
+    systemctl --user disable --quiet --now "$SERVICE" "$LOGS"
+    echo "your web server is stopped, and stays stopped; your files and configuration are kept"
+    echo "your address now answers \"not found\". Start it again with: team-box-web enable"
+    ;;
+
+  status)
+    [ $# -eq 1 ] || usage
+    if [ "$WEB" = no ]; then
+      echo "this computer serves no web pages; nothing can be turned on here"
+      exit 0
+    fi
+    if ! exists; then
+      if [[ $USER == *- ]]; then
+        echo "you can have no web server: your username ends with a dash, and a web address cannot"
+      else
+        echo "your web server is not set up; your address would be $ADDRESS"
+        echo "set it up and start it with: team-box-web enable"
+      fi
+      exit 0
+    fi
+    echo "address:         $ADDRESS"
+    if running; then echo "running:         yes"; else echo "running:         no; your address answers \"not found\""; fi
+    if starts_at_boot; then echo "starts at boot:  yes"; else echo "starts at boot:  no"; fi
+    echo "files:           $WWW"
+    echo "configuration:   $CONFIG"
+    echo "logs:            $STATE/access.log and error.log"
+    [ "$WEB" != staging ] || echo "certificate:     a test one, which browsers refuse; this computer was set up for testing"
+    ;;
+
+  reload)
+    [ $# -eq 1 ] || usage
+    need_web
+    need_server
+    problem=$(check) ||
+      {
+        echo "$problem" >&2
+        die "your configuration, $CONFIG, has a mistake, so nothing was changed" \
+          "the line above names the file and the line. The server, if it is running, still uses the configuration it had. Fix the file, then run: team-box-web reload"
+      }
+    running || die "the configuration is right, and your web server is not running" "start it with: team-box-web enable"
+    systemctl --user reload "$SERVICE" ||
+      die "your web server did not take the new configuration" "read why with: journalctl --user -u $SERVICE -n 30"
+    echo "your web server is using the new configuration"
+    ;;
+
+  # Started weekly by the timer, and by nothing else: the logs so far are
+  # kept beside new ones, under the same name with .1 after it, and the logs
+  # before those are dropped.
+  rotate)
+    for log in "$STATE/access.log" "$STATE/error.log"; do
+      [ -s "$log" ] && mv -f "$log" "$log.1"
+    done
+    if running; then systemctl --user kill --kill-whom=main --signal=USR1 "$SERVICE" || true; fi
+    ;;
+
+  *) usage ;;
+esac

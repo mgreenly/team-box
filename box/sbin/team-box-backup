@@ -59,6 +59,14 @@ cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$system/ssh/"
 rm -rf "${system:?}/invites" "$system/invites-lost"
 cp -a "$INVITES" "$system/invites" 2>/dev/null || mkdir "$system/invites"
 [ -f "$INVITES_LOST" ] && cp -p "$INVITES_LOST" "$system/invites-lost"
+# Who is locked, so a restore leaves their services off.
+rm -f "$system/locked"
+[ -f "$LOCKED" ] && cp -p "$LOCKED" "$system/locked"
+# The certificate of a box that serves web pages, its key and the account it
+# was asked for with, so a rebuilt box asks for no new one. Copied whole: the
+# folder is links and modes as much as files.
+rm -rf "${system:?}/letsencrypt"
+[ -d /etc/letsencrypt/live ] && cp -a /etc/letsencrypt "$system/letsencrypt"
 restic backup --quiet --host "$DEPLOYMENT" --tag system "$system" || { echo "the system backup reported a problem" >&2; failed=1; }
 
 # Everything from the last day is kept as well, so a backup started by hand is

@@ -16,7 +16,7 @@ While the invite waits, the password gets the user nothing but that one step: no
 
 ## 1. Ask the admin
 
-- **The new user's username**: lowercase letters, digits and dashes, starting with a letter.
+- **The new user's username**: lowercase letters, digits and dashes, starting with a letter and not ending with a dash. On a box that serves web pages it is also the name of their web address, `<username>.<the box's name>`, so it is seen by anyone they share a page with.
 - **Whether they are an admin.** An admin can do anything on the box, including reading everyone's files. Default: no.
 - **A disk quota**: the most disk space their home can use, such as `20G`. If the admin names none, leave `--quota` out: the user gets the quota chosen at setup, which is no limit unless one was given then. `--quota none` gives no limit even when setup chose one.
 
@@ -40,7 +40,7 @@ Give the admin, exactly as printed:
 
 `scripts/status` lists invites still waiting and how long each has left. Once the user signs in with their key, the invite disappears from the list.
 
-The new user is on the team: the shared folder `/srv/team` is theirs to read and change, like everyone's. Their home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. Like everyone, admins included, they share the machine under the same most memory, swap and cores ([limits.md](limits.md)), and they linger: what they leave running, and their own scheduled jobs, carry on while they are signed out, under their own maximums. They can turn on a PostgreSQL database of their own, with no admin; nobody has one until they do. A guide for looking after their own home and that database, written for whichever AI agent they use, is in their home at `~/.agents/skills/team-box`.
+The new user is on the team: the shared folder `/srv/team` is theirs to read and change, like everyone's. Their home is its own space on the data volume. Snapshots and backups cover it from the next hourly run, with nothing else to do. Like everyone, admins included, they share the machine under the same most memory, swap and cores ([limits.md](limits.md)), and they linger: what they leave running, and their own scheduled jobs, carry on while they are signed out, under their own maximums. They can turn on a PostgreSQL database of their own, with no admin; nobody has one until they do. On a box that serves web pages they can also turn on a web server of their own, at `https://<username>.<the box's name>/`, the same way. Guides written for whichever AI agent they use are in their home: `~/.agents/skills/team-box` for looking after their home and that database, and `~/.agents/skills/team-box-web` for their web server.
 
 ## Invite someone again
 
@@ -51,6 +51,7 @@ scripts/add-user --profile NAME --user alex
 ```
 
 - **They never finished joining:** a new password and a new 24 hours. The old password stops working.
+- **They were locked:** a new password and a new 24 hours, and everything they had set to run starts again at once, as it was: their database, their web pages, their own services. Tell the admin before inviting, since their pages are public again from that moment.
 - **They have a working key:** the script stops first, because inviting them again **removes their keys at once** and ends their sessions. Tell the admin, and with their agreement add `--replace-keys`.
 
 The scripts refuse to invite the admin they connect as: that would remove the key they use. Another admin does it, with `--as THEIR-NAME`.

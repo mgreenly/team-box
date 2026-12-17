@@ -380,7 +380,8 @@ build_machine() {
       BoxProfile "$(stack_output "$BASE_STACK" BoxProfile)" Bucket "$BUCKET" \
       BackupPassword "$password" PayloadUrl "$url" \
       AdminUser "$admin_user" AdminKey "$admin_key" \
-      DefaultQuota "$SET_default_quota" RepoVersion "$(repo_version)" ReadyTimeout "$timeout" \
+      DefaultQuota "$SET_default_quota" Web "${SET_web:-no}" Domain "${SET_domain:-}" \
+      RepoVersion "$(repo_version)" ReadyTimeout "$timeout" \
       > "$WORK/machine.json"
   )
 
@@ -415,11 +416,50 @@ empty_bucket() {
   done
 }
 
+# Remove the record a box that serves web pages proves its names with, when
+# one was left behind. The box removes it itself after each proof, so this
+# finds one only when a proof was cut short. It is the one record of a
+# deployment that no stack holds. Nothing here stops a teardown: a profile
+# that may not list the zone's records leaves it to the check afterwards.
+remove_proof_record() {
+  local domain zone name value
+  domain=$(stack_parameter "$BASE_STACK" Domain 2> /dev/null) || return 0
+  zone=$(stack_parameter "$BASE_STACK" HostedZoneId 2> /dev/null) || return 0
+  [ "$(stack_parameter "$BASE_STACK" Web 2> /dev/null || echo no)" != no ] || return 0
+  [ -n "$domain" ] && [ "$domain" != None ] && [ -n "$zone" ] && [ "$zone" != None ] || return 0
+  name=_acme-challenge.$domain.
+  aws --profile "$PROFILE" --region "$REGION" --output json route53 list-resource-record-sets \
+    --hosted-zone-id "$zone" --start-record-name "$name" --start-record-type TXT --max-items 1 \
+    --query "ResourceRecordSets[?Name == '$name' && Type == 'TXT'] | [0]" > "$WORK/proof.json" 2> /dev/null || return 0
+  grep -q '"Name"' "$WORK/proof.json" || return 0
+  {
+    printf '{"Changes":[{"Action":"DELETE","ResourceRecordSet":'
+    cat "$WORK/proof.json"
+    printf '}]}\n'
+  } > "$WORK/proof-delete.json"
+  aws --profile "$PROFILE" --region "$REGION" route53 change-resource-record-sets --hosted-zone-id "$zone" \
+    --change-batch "file://$WORK/proof-delete.json" > /dev/null 2>&1 || true
+}
+
+# The names a deployment has in DNS that are still there: its own, the one
+# for every name under it, and the record of the certificate's proof. Prints
+# nothing when none is left, or when the deployment had no zone.
+# dns_leftovers DOMAIN ZONE-ID
+dns_leftovers() {
+  local domain=$1 zone=$2
+  [ -n "$domain" ] && [ -n "$zone" ] || return 0
+  aws --profile "$PROFILE" --region "$REGION" --output text route53 list-resource-record-sets --hosted-zone-id "$zone" \
+    --query "ResourceRecordSets[?Name == '$domain.' || Name == '\\052.$domain.' || Name == '_acme-challenge.$domain.'].[Name, Type]" 2> /dev/null |
+    awk '{ print "DNS record " $1 " (" $2 ")" }'
+  return 0
+}
+
 # Destroy everything the deployment owns.
 destroy_everything() {
   local bucket
   destroy_machine
   if [ "$(stack_status "$BASE_STACK")" != NONE ]; then
+    remove_proof_record
     bucket=$(stack_output "$BASE_STACK" Bucket)
     if [ -n "$bucket" ] && [ "$bucket" != None ]; then empty_bucket "$bucket"; fi
     say "Removing the address, the network, the password, the settings and the rest..."

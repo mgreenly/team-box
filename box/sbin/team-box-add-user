@@ -6,7 +6,8 @@
 # With a key, the user is added with that key and can connect at once. Without
 # one, they are invited: a temporary password lets them enrol a key of their
 # own within 24 hours, and the lines from "password:" on are what the admin
-# sends them. Exits 4 when the user exists, has finished enrolling and has a
+# sends them. Inviting a locked user again unlocks them: their services start
+# as they were set to. Exits 4 when the user exists, has finished enrolling and has a
 # key, and --replace-keys was not given; 5 when the user exists and this run
 # asked for something only a new user gets.
 
@@ -60,6 +61,10 @@ if id -u "$name" >/dev/null 2>&1; then
   end_sessions "$name"
   clear_keys "$name"
   echo "invited $name again; any key they had no longer works"
+  if is_locked "$name"; then
+    unlock "$name"
+    echo "$name was locked; their own services are running again, as they were set to"
+  fi
   start_invite "$name"
   exit 0
 fi
@@ -67,6 +72,8 @@ fi
 # ---------------------------------------------------------------- new user
 
 [ -e "$HOMES/$name" ] && die "$HOMES/$name already exists"
+valid_new_username "$name" ||
+  die "a username cannot end with a dash: it is also the name of the person's web address, $name.<the box's name>, and a name on the web cannot end with one"
 [ -n "$quota" ] || quota=$DEFAULT_QUOTA
 
 btrfs subvolume create "$HOMES/$name" >/dev/null
@@ -85,6 +92,7 @@ link_skills "$name"
 usermod -aG "$TEAM_NAME" "$name"
 [ "$admin" = yes ] && usermod -aG sudo "$name"
 linger "$name"
+write_web_folders
 set_quota "$name" "$quota"
 make_snapshot_dir "$name"
 write_btrbk_conf

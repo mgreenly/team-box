@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run by certbot after it renews the certificate: the front reads the new one.
+systemctl reload nginx

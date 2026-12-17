@@ -10,7 +10,7 @@ This computer is shared. Each person has a home folder, and the computer keeps t
 - **Snapshots**, on this computer. One is taken every hour. They are kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. You can read your own, and only your own.
 - **Backups**, away from this computer. One is made every hour from the snapshot. Only the admin can restore from them.
 
-A person can also turn on a database of their own, which lives in their home and is kept the same way. See "My own database".
+A person can also turn on a database of their own, which lives in their home and is kept the same way. See "My own database". And a web server of their own, with an address on the internet: that has a skill of its own, `team-box-web`.
 
 Everything below runs as the user, with no `sudo`. If a step seems to need `sudo`, stop: it is the admin's to do. See the last section.
 
@@ -267,6 +267,7 @@ These need the admin. Tell the user plainly, and say what to ask for:
 
 - Restoring the whole home to an earlier point in time, or anything older than the oldest snapshot.
 - A new account, or admin rights.
+- Locked out by the admin: no key works, and everything the user had running was stopped, their database and web pages included. Nothing is lost. When the admin invites them again, it all starts as it was.
 - No working SSH key left: every computer with one is lost or broken. The user asks the admin to invite them again: they get a new password and join block, as when they first joined, and every old key stops working. While one key still works, a new computer needs no admin; see above.
 - A bigger quota, or help when the quota is full.
 - A database from a backup older than the oldest snapshot, which comes back only with the whole home; a PostgreSQL extension that is not installed; or a database server shared between people, which this computer does not have.

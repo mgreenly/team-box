@@ -2,6 +2,7 @@
 
 What this repo does not do, including what was tried and dropped.
 
+- Unlocking a user without inviting them again.
 - Removing a user, changing a quota, growing the data volume, and updating a running box to a newer version of this repo. A box built before moving was possible cannot be moved; it is rebuilt with a restore. `team-box-remove-user` exists on the box only so verify can clean up after itself.
 - Dedicated memory per user, and any minimum or protected amount for a user. Tested and dropped: a protected amount did not change who the kernel ended when the pool ran out.
 - Anything that chooses which program is ended when the pool runs out. The kernel's choice, the largest, is accepted and told to the admin. A watcher of our own and `systemd-oomd` were both left out.
@@ -14,6 +15,14 @@ What this repo does not do, including what was tried and dropped.
 - Restarting a user's cluster after Debian updates PostgreSQL. It runs the earlier programs until its owner restarts it or the box restarts.
 - Limits on one cluster's memory or cores. It runs in its owner's slice, under their ceilings, `/dev/shm` included.
 - Getting one database out of a backup in S3 without restoring the whole home. `team-box-db` reads local snapshots only.
+- A path for each user under the box's one name. Worked through and dropped: a browser would see every user's pages as one site, so one user's script could read another's cookies and act as their signed-in visitor ([web.md](web.md)).
+- Web pages on a box whose DNS is managed outside the account, a certificate for a user's own domain, and more than one server or name for a user. A name for each app, such as `shop--alex.<box-name>` under the same wildcard, would keep one user's apps apart in a browser; it is the likely next step if that is wanted.
+- Limiting who can reach a site, by address or by password, at the front door, and any limit on traffic. A user's own configuration may limit who reaches theirs.
+- The front door's logs for users: they are root's. A user has their own server's logs.
+- Turning web pages on or off for a box after setup, and adding them to a box already built. Such a box gets them when it is rebuilt with a restore, from a deployment set up to serve them.
+- Managing a user's apps for them. `team-box-web` runs the server; the apps behind it are units and configuration the user writes, with the skill to go by.
+- An email address for Let's Encrypt, and alerts when the certificate is not renewed. `scripts/status` shows its last day.
+- Quietening the front door's error log, which gains a line for each request to a site that is off ([web.md](web.md)).
 - Cron and containers for users. Neither is installed or tested under a user's ceilings; containers a user starts may not be counted in the pool.
 - A cap on `/dev/shm`. Each user's memory ceiling already limits it.
 - Alerts when a program is ended. `scripts/status` has to be asked.
@@ -29,7 +38,7 @@ What this repo does not do, including what was tried and dropped.
 - A bucket in a second account, or replication.
 - Alerts when a backup fails. `scripts/status` has to be asked.
 - Restarting the box by itself after a kernel update, and restarting the programs that still hold a library an update replaced. Sign-in and `scripts/status` say a restart is waiting ([box.md](box.md)).
-- Hardening beyond SSH by key, the invite rules, the security group, and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses beyond what Debian's sshd does by itself ([access.md](access.md)).
+- Hardening beyond SSH by key, the invite rules, the security group, which opens port 22 and, on a box that serves web pages, ports 80 and 443 to anyone, and the order of the `PATH`, which keeps a program in the team folder from taking the place of a system command ([team.md](team.md)). No second factor, and no blocking of addresses beyond what Debian's sshd does by itself ([access.md](access.md)).
 - Sending invites by email or any other channel; the admin relays them.
 - Changing a user's admin rights.
 - Any provider but AWS.

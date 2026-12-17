@@ -17,6 +17,9 @@ Optional:
   --region NAME         the AWS region, when none is remembered and the profile sets none
   --deployment NAME     a name for this box, default the remembered one, else team-box; it labels and prefixes everything
   --domain NAME         a domain name for the box, such as box.example.com
+  --no-web              the box serves no web pages; by default it does, when it has a
+                        name in a zone this account holds
+  --test-certificate    for testing this repo: a test certificate, which browsers refuse
   --instance-type TYPE  the machine type, default m7g.large (ARM, 8 GB, 2 cores)
   --swap GB             how much swap; default the machine's memory
   --user-swap GB        the most swap one person can have; default 1
@@ -35,15 +38,15 @@ EOF
   exit 2
 }
 
-parse "profile region deployment admin-user admin-key domain instance-type swap user-swap user-memory user-cores volume-size ssh-range default-quota ssh-key" "yes keep-failed" "$@"
+parse "profile region deployment admin-user admin-key domain instance-type swap user-swap user-memory user-cores volume-size ssh-range default-quota ssh-key" "yes keep-failed no-web test-certificate" "$@"
 begin
 
 # ------------------------------------------------------------------- inputs
 
 admin_user=${OPT_admin_user:-}
 [ -n "$admin_user" ] || die "No admin username was given." "Add --admin-user NAME: the name the first admin will sign in with."
-[[ $admin_user =~ ^[a-z][a-z0-9-]{0,30}$ ]] ||
-  die "'$admin_user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter."
+[[ $admin_user =~ ^[a-z][a-z0-9-]{0,30}$ ]] && [[ $admin_user != *- ]] ||
+  die "'$admin_user' cannot be a username." "Use lowercase letters, digits and dashes, starting with a letter and not ending with a dash."
 
 admin_key=${OPT_admin_key:-}
 [ -n "$admin_key" ] || die "No SSH public key was given for the admin." "Add --admin-key with the key or the path of its .pub file. procedures/getting-ready.md explains how to make one."
@@ -121,6 +124,22 @@ fi
 record_ttl=60
 [ "$domain" != "$zone_name" ] || record_ttl=900
 
+# Whether the box serves web pages. It does unless the admin said no, and it
+# can only with a name in a zone this account holds: every user's address is
+# a name under the box's, and the certificate is proved through that zone.
+web=yes
+[ "${OPT_test_certificate:-}" != yes ] || web=staging
+[ "${OPT_no_web:-}" != yes ] || web=no
+web_missing=""
+if [ "$web" != no ] && [ -z "$zone_id" ]; then
+  web=no
+  if [ -z "$domain" ]; then
+    web_missing="the box has no name. Serving pages needs one, in a domain this AWS account manages: add --domain."
+  else
+    web_missing="this AWS account does not manage the domain $domain, and serving pages needs a name it does manage."
+  fi
+fi
+
 # --------------------------------------------------------------------- plan
 
 price=$(machine_price "$instance_type")
@@ -130,7 +149,11 @@ say "  - one machine ($instance_type: $F_machine_gib GB memory, $M_cores cores) 
 say "  - a $volume_size GB encrypted data volume holding every home"
 say "  - a $swap_disk GB encrypted swap disk"
 say "  - a fixed public address"
-say "  - its own small network, open to SSH only, from $ssh_range"
+if [ "$web" = no ]; then
+  say "  - its own small network, open to SSH only, from $ssh_range"
+else
+  say "  - its own small network, open to SSH from $ssh_range, and to the web (ports 80 and 443) from anywhere"
+fi
 say "  - a private S3 bucket for backups, and a generated backup password"
 say "  - the first admin '$admin_user'"
 if [ "$default_quota" = none ]; then
@@ -144,6 +167,22 @@ elif [ -n "$domain" ]; then
   say "  - no DNS record: this AWS account does not manage the domain $domain (it holds no zone for it)."
   say "    The box will be reached by its address. To use the name, whoever manages the domain must"
   say "    point it at that address themselves; this only works for a domain you own."
+fi
+if [ "$web" != no ]; then
+  say "  - web pages: yes. Ports 80 and 443 are open to the internet, and any user who turns their own"
+  say "    web server on publishes at https://<username>.$domain, from this AWS account, with no step"
+  say "    by an admin. Nobody's is on until they turn it on. For this the build also makes:"
+  say "      - the DNS record *.$domain, for every name under the box's"
+  say "      - a certificate from Let's Encrypt for $domain and *.$domain, renewed by the box"
+  say "      - one right for the box in DNS: to write the record _acme-challenge.$domain, which"
+  say "        proves the names to Let's Encrypt. It can also list the names of this account's zones."
+  [ "$web" != staging ] || say "    The certificate is a test one, which browsers refuse (--test-certificate)."
+  say "    To build a box that serves no pages, add --no-web. It cannot be changed after the build."
+elif [ -n "$web_missing" ]; then
+  say "  - web pages: no, because $web_missing"
+  say "    It cannot be changed after the build."
+else
+  say "  - web pages: no, as asked. Ports 80 and 443 stay closed. It cannot be changed after the build."
 fi
 say ""
 say "How the machine divides:"
@@ -179,7 +218,7 @@ json_parameters \
   Deployment "$DEPLOYMENT" AdminUser "$admin_user" AdminKey "$admin_key" \
   InstanceType "$instance_type" VolumeSize "$volume_size" SshRange "$ssh_range" \
   SwapDisk "$swap_disk" Swap "$swap" UserSwap "$user_swap" UserMemory "$user_memory" UserCores "$user_cores" \
-  DefaultQuota "$default_quota" Domain "$domain" HostedZoneId "$zone_id" RecordTtl "$record_ttl" \
+  DefaultQuota "$default_quota" Domain "$domain" HostedZoneId "$zone_id" RecordTtl "$record_ttl" Web "$web" \
   RepoVersion "$(repo_version)" > "$WORK/base.json"
 aws_ cloudformation create-stack --stack-name "$BASE_STACK" \
   --template-body "file://$ROOT/templates/base.yaml" --parameters "file://$WORK/base.json" \
@@ -227,6 +266,11 @@ elif [ -n "$domain" ]; then
   say "            Until then the box is reached by its address."
 fi
 say "  Connect:  $(connect_line "$admin_user")${OPT_ssh_key:+ -i $OPT_ssh_key}"
+if [ "$web" != no ]; then
+  say "  Web:      each user's own pages, once they turn their server on, are at https://<username>.$domain"
+else
+  say "  Web:      this box serves no web pages"
+fi
 say ""
 say "The backup password, shown this once. It opens the backups without the box."
 say "It is also kept in the account, in Secrets Manager, as team-box/$DEPLOYMENT/backup-password."
