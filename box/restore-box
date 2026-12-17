@@ -94,6 +94,9 @@ for name in "${people[@]}"; do
   fi
   make_snapshot_dir "$name"
   link_skills "$name"
+  # Their place for containers, empty: images are pulled again, and the
+  # volumes are in the home that just came back.
+  make_place "$name"
 done
 
 # Each person's own services start here, as their home has them set: their

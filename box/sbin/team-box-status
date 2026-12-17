@@ -1,7 +1,8 @@
 #!/bin/bash
 # Show the latest local snapshot and latest backup of each user and of the
 # team folder, and flag any that are overdue, then who is locked, who has a
-# database of their own and whether it runs, whether the box serves web pages,
+# database of their own and whether it runs, what each person's containers
+# take outside the backup and how many run, whether the box serves web pages,
 # its certificate and who has a web server running, then memory, swap and cores: the system's reserve, the pool, and
 # each person's use, peaks, programs ended and time held back over the last
 # days (7 unless --days says otherwise). Runs are hourly, so anything older
@@ -106,6 +107,26 @@ if [ -n "$databases" ]; then
   echo ""
   echo "DATABASES"
   printf '%s' "$databases"
+fi
+
+# Containers: what each person's place outside the backup holds, and how many
+# containers they have running. A person who has never used one is not
+# listed. A place whose links do not lead into the home is said: volumes
+# made there would be in no backup. None of it counts as overdue.
+containers=""
+for name in $(box_users); do
+  [ -d "$PLACES/$name" ] || { containers+=$(printf '%-20s %s' "$name" "has NO place for containers; an admin makes it by restoring the box, or adds the user anew")$'\n'; continue; }
+  size=$(btrfs qgroup show --raw -f "$PLACES/$name" 2>/dev/null | awk 'END { print $2 + 0 }')
+  running=$(containers_running "$name")
+  state=""
+  place_in_order "$name" || state="; its links do NOT lead into the home, so volumes and secrets made now are in no backup: see docs/containers.md"
+  [ "$size" -ge 1048576 ] || [ "$running" -gt 0 ] || [ -n "$state" ] || continue
+  containers+=$(printf '%-20s %s' "$name" "images and containers $(numfmt --to=iec-i --suffix=B "$size"), outside the backup; running: $running$state")$'\n'
+done
+if [ -n "$containers" ]; then
+  echo ""
+  echo "CONTAINERS"
+  printf '%s' "$containers"
 fi
 
 # Web pages: whether the box serves them, the front door, the certificate

@@ -10,7 +10,7 @@ It needs only the AWS profile and the deployment name. Anyone with access to the
 - Every user, with the same username, user number, groups and admin rights.
 - Every home, and the team folder, as it was at its latest backup. Backups run hourly, so up to an hour of work before the loss can be missing. Folders the backup leaves out, such as caches, dependency folders and folders marked `.nobackup`, are not restored.
 - The box's SSH identity, so nobody gets a warning when they connect.
-- The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again, so what each had set to run starts by itself: their database, their web pages, their scheduled jobs.
+- The limits: the swap area and each person's most memory, swap and cores, as at the last backup, on a machine of the size it last had. Every user lingers again, so what each had set to run starts by itself: their database, their web pages, their scheduled jobs, and the containers they run from a unit. Images are not in the backup: each such container pulls or builds its image again first, which can take some minutes, and finds its volumes with their data. A container someone started by hand is not running until they start it.
 - On a box that serves web pages: the certificate it had, so no new one is asked for, and the front door. Every site that was on is served again.
 - Who was locked. A locked user's home comes back, and nothing of theirs is started.
 

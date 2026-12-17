@@ -5,7 +5,10 @@
 #
 # The user's own services, their database among them, are stopped before the
 # home is swapped and started after, here and at an undo, so none of them
-# goes on writing into the home that was replaced.
+# goes on writing into the home that was replaced. Their containers are among
+# those services. Podman's own record of them is outside the home and is not
+# restored: it is told to forget each volume the home in place does not hold,
+# and keeps the rest, which have the data the home has.
 
 # shellcheck disable=SC1091
 . /opt/team-box/lib.sh
@@ -68,6 +71,8 @@ case $action in
     mv "$old" "$HOMES/$name"
     btrfs subvolume delete "$RESTORING/$name.undone" >/dev/null
     apply_quotas
+    make_place "$name"
+    check_volumes "$name"
     [ "$were_running" = no ] || start_services "$name"
     echo "put back the home $name had before the restore"
     ;;
@@ -96,6 +101,8 @@ case $action in
     mv "$HOMES/$name" "$REPLACED/$name.$(date -u +%Y%m%dT%H%M%S)"
     mv "$new" "$HOMES/$name"
     apply_quotas
+    make_place "$name"
+    check_volumes "$name"
     [ "$were_running" = no ] || start_services "$name"
 
     echo "restored $name to the backup taken $taken"

@@ -1,0 +1,17 @@
+# Run by each person's own systemd when it starts, before any service of
+# theirs: it puts their place for containers in order. It starts nothing of
+# Podman's, and is done in a moment.
+[Unit]
+Description=team-box: put this person's place for containers in order
+DefaultDependencies=no
+Before=basic.target sockets.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathIsDirectory=/data/containers/%u
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/team-box/containers/place.sh start
+
+[Install]
+WantedBy=basic.target

@@ -10,7 +10,7 @@ This computer is shared. Each person has a home folder, and the computer keeps t
 - **Snapshots**, on this computer. One is taken every hour. They are kept hourly for 48 hours, daily for 14 days and weekly for 8 weeks. You can read your own, and only your own.
 - **Backups**, away from this computer. One is made every hour from the snapshot. Only the admin can restore from them.
 
-A person can also turn on a database of their own, which lives in their home and is kept the same way. See "My own database". And a web server of their own, with an address on the internet: that has a skill of its own, `team-box-web`.
+A person can also turn on a database of their own, which lives in their home and is kept the same way. See "My own database". And a web server of their own, with an address on the internet: that has a skill of its own, `team-box-web`. And containers, with the `docker` commands: that has a skill of its own too, `team-box-containers`.
 
 Everything below runs as the user, with no `sudo`. If a step seems to need `sudo`, stop: it is the admin's to do. See the last section.
 
@@ -73,7 +73,7 @@ Other people use the folder too, so restore beside the current file and say what
 cat /var/lib/team-box/usage/$USER
 ```
 
-This shows the space counted against you and your quota, `none` when there is no limit. It is refreshed every ten minutes.
+This shows the space counted against you and your quota, `none` when there is no limit. It is refreshed every ten minutes. The space is your home together with your images and containers, which are kept outside the home; the second line says how much of it they are, and the `team-box-containers` skill says how to free it.
 
 To see what holds the space:
 

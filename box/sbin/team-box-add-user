@@ -88,6 +88,7 @@ start_home "$name"
 chown -hR "$name:$name" "$HOMES/$name"
 chmod 700 "$HOMES/$name"
 link_skills "$name"
+make_place "$name"
 
 usermod -aG "$TEAM_NAME" "$name"
 [ "$admin" = yes ] && usermod -aG sudo "$name"

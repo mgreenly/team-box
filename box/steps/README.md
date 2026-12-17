@@ -25,8 +25,9 @@ A step runs as root with `bash`, and a step that fails stops the build. The valu
 9. [commands](commands): puts the box's commands, services, timers and sign-in file in place.
 10. [postgres](postgres): installs PostgreSQL with no cluster of the system's, and the command and service each person runs a cluster of their own with. Rule: [database.md](../../docs/database.md).
 11. [web](web): installs nginx, certbot and qrencode with nothing running, and the command and service each person runs a web server of their own with. On a box that serves no web pages, the command alone. Rule: [web.md](../../docs/web.md).
-12. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
-13. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
+12. [containers](containers): installs Podman, the `docker` command that runs it and Docker Compose, with nothing running and no `docker` group, and sets where each person's images are kept. Rule: [containers.md](../../docs/containers.md).
+13. [limits](limits): has the limits, the swap area and the disk model set at every boot. Rule: [sharing.md](../../docs/sharing.md).
+14. [kernel](kernel): makes Debian's generic kernel the only one, with the compressed swap cache on. Rule: [sharing.md](../../docs/sharing.md).
 
 The box restarts here, into that kernel.
 

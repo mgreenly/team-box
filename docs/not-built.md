@@ -32,7 +32,18 @@ What this repo does not do, including what was tried and dropped.
 - Managing a user's apps for them. `team-box-web` runs the server; the apps behind it are units and configuration the user writes, with the skill to go by.
 - An email address for Let's Encrypt, and alerts when the certificate is not renewed. `scripts/status` shows its last day.
 - Quietening the front door's error log, which gains a line for each request to a site that is off ([web.md](web.md)).
-- Cron and containers for users. Neither is installed or tested under a user's ceilings; containers a user starts may not be counted in the pool.
+- Cron for users. It is not installed; a user's own timers do the same.
+- Docker itself: its daemon, its group, BuildKit, Swarm and a compose file's `deploy:` settings. Containers run on rootless Podman ([containers.md](containers.md)).
+- A container reachable from the internet on a port of its own, and a port below 1024 for a user. A container on the web goes through the front door and its owner's nginx.
+- Anything that keeps one user's published port from the box's other users. A local port is open to everyone on the box, a container's or not.
+- A limit on one container's memory or cores beyond what its owner sets, a limit on how many a user runs, and a quota on images apart from the home's.
+- Backing up images, containers and Podman's own list of them. After a restore of the box a container comes back only if a unit or a compose file in the home defines it, and one started by hand is not started.
+- Starting a compose project at boot from its `restart:` setting. A user writes a unit for it, with the skill to go by.
+- Sign-ins to a registry for the whole box, a registry or pull-through cache of the box's own, and anything about Docker Hub's limit on pulls from one address, which the box's users share until they sign in.
+- Moving what a person put in a folder where a link into their home belongs in their place for containers. Status names them, and the data is theirs to move.
+- Starting a person's systemd again after the kernel ended it for memory, which a memory-backed folder filled from a container or `/dev/shm` can cause. It starts at their next sign-in or by an admin's hand.
+- Containers on a box already built, like everything else the repo does not update on a running box. Such a box gets them when it is rebuilt with a restore.
+- Cleaning up images nobody uses. They count against their owner's quota until the owner removes them.
 - A cap on `/dev/shm`. Each user's memory ceiling already limits it.
 - Alerts when a program is ended. `scripts/status` has to be asked.
 - A procedure that changes the data volume's speed. If one is added, it must give the box the new IOPS and throughput, which the disk model is written from.

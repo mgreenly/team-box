@@ -1,0 +1,47 @@
+#!/bin/bash
+# Containers for every person, with no root: Podman from Debian, the docker
+# command that runs it, and the real Docker Compose, which talks to each
+# person's own Podman socket. No daemon is installed and no docker group
+# exists. Nothing runs for a person until they start a container: their
+# socket is listened on by their own systemd, and Podman is started by the
+# first thing that connects.
+#
+# The packages are named one by one and nothing recommended comes with
+# them, so no builder, checkpoint tool or Docker client arrives unasked.
+
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get -q -y install --no-install-recommends \
+  podman podman-docker docker-compose uidmap passt catatonit aardvark-dns containers-storage dbus-user-session
+if getent group docker >/dev/null; then
+  echo "a docker group was made; its members would be root"
+  exit 1
+fi
+
+# Where each person's images are, where a pull's files go, and what a short
+# image name means.
+install -m 644 /opt/team-box/containers/storage.conf /etc/containers/storage.conf
+install -d /etc/containers/containers.conf.d /etc/containers/registries.conf.d
+install -m 644 /opt/team-box/containers/containers.conf /etc/containers/containers.conf.d/team-box.conf
+install -m 644 /opt/team-box/containers/registries.conf /etc/containers/registries.conf.d/team-box.conf
+# The docker command says on every run that it is Podman, unless this file
+# is there. The documents and the skill say it instead.
+touch /etc/containers/nodocker
+
+# Each person's place, outside the homes: add-user and a restore make them.
+install -d -m 755 /data/containers
+
+# For every person: their socket, and their place put in order each time
+# their systemd starts.
+install -m 644 /opt/team-box/containers/team-box-containers.service /etc/systemd/user/team-box-containers.service
+install -m 644 /opt/team-box/containers/team-box-containers-volumes.service /etc/systemd/user/team-box-containers-volumes.service
+systemctl --global enable podman.socket team-box-containers.service team-box-containers-volumes.service
+
+# docker compose and registry sign-ins find a person's own socket and file:
+# at a sign-in and a command run over SSH, and in the services they run.
+install -m 644 /opt/team-box/containers/pam-env.conf /etc/team-box/containers-env.conf
+grep -q containers-env /etc/pam.d/sshd ||
+  echo "session optional pam_env.so conffile=/etc/team-box/containers-env.conf readenv=0 # team-box" >> /etc/pam.d/sshd
+install -d /etc/environment.d
+install -m 644 /opt/team-box/containers/environment.conf /etc/environment.d/61-team-box-containers.conf

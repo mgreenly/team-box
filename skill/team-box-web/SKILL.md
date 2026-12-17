@@ -100,7 +100,7 @@ The logs are started anew every week, and last week's are beside them with `.1` 
 
 ## Run an app
 
-An app is a program of the user's that answers requests, such as a site with sign-in, an API or a dashboard. It gets a path under the user's one address: `https://alex.example.com/shop/`. The user's nginx passes requests for that path to the program. There are five steps, and each has one way this computer expects it done.
+An app is a program of the user's that answers requests, such as a site with sign-in, an API or a dashboard. When the program runs in a container, read this section, then "A container on the web" in the `team-box-containers` skill, which has the one way a container is reached. It gets a path under the user's one address: `https://alex.example.com/shop/`. The user's nginx passes requests for that path to the program. There are five steps, and each has one way this computer expects it done.
 
 The examples use an app named `shop`, a user named `alex` whose number is `1001`, and the address `alex.example.com`. Use the app's own name, and get the real values with:
 

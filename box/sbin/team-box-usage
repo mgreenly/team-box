@@ -1,5 +1,6 @@
 #!/bin/bash
-# Write each user's space use and quota to a file only they can read. Reading
+# Write each user's space use and quota to a file only they can read. Both
+# cover the home and the place for containers together. Reading
 # quota figures needs root, so a timer runs this and users read the file.
 
 # shellcheck disable=SC1091
@@ -12,12 +13,16 @@ human() {
 
 install -d -m 755 "$VAR/usage"
 for name in $(box_users); do
-  # Bytes charged to the home, and its limit. The limit is "none" or bytes.
-  read -r used limit < <(btrfs qgroup show --raw -r -f "$HOMES/$name" | awk 'END { print $2, $4 }')
+  # Bytes charged to the home and to the place for containers together,
+  # and the limit over both. The limit is "none" or bytes.
+  read -r used limit < <(btrfs qgroup show --raw -r "$DATA" | awk -v g="$(quota_group "$name")" '$1 == g { print $2, $4 }')
+  [ -n "$used" ] || continue
   [ "$limit" = none ] || limit=$(human "$limit")
+  place=$(btrfs qgroup show --raw -f "$PLACES/$name" 2>/dev/null | awk 'END { print $2 }')
   out=$VAR/usage/$name
   {
     echo "used:    $(human "$used")"
+    echo "         of which images and containers, outside the backup: $(human "${place:-0}")"
     echo "quota:   $limit"
     echo "updated: $(date -u '+%Y-%m-%d %H:%M UTC')"
   } > "$out.new"

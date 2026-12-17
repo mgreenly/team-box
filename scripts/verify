@@ -33,7 +33,10 @@ Proves:
   7. a page a user keeps for signed-in users is refused to a visitor, served
      once another user has approved the browser's code, and refused again when
      that sign-in is ended
-  8. the machine is destroyed and the box restored from the account alone
+  8. a user builds and runs containers with no root: an image is pulled and
+     built, data written to a named volume is read back by a new container,
+     and a compose file runs
+  9. the machine is destroyed and the box restored from the account alone
 and checks the box's safeguards along the way.
 TXT
   exit 2
@@ -59,6 +62,12 @@ pass() {
 fail() {
   say "  FAIL  $1"
   failures=$((failures + 1))
+}
+
+# Whether a user's place for containers is as the box means it: its two links
+# lead into their home, and one quota group holds the home and the place.
+containers_in_order() {
+  box_sudo "bash -c '. /opt/team-box/lib.sh; place_in_order $1 && quota_group_whole $1'"
 }
 
 # check "what is proven" command...   passes when the command succeeds
@@ -481,6 +490,8 @@ if [ "$serves" = yes ]; then
 fi
 check "the test user owns their restored files" as_tester \
   '[ "$(stat -c %U ~)" = "$USER" ] && [ "$(stat -c %U ~/known.txt)" = "$USER" ] && [ "$(stat -c %a ~)" = 700 ]'
+check "the restored home is under its owner's quota again, with their place for containers, and volumes made now would be in it" \
+  containers_in_order "$tester"
 check "the replaced home was kept aside, and is deleted on confirmation" box_sudo "team-box-restore-user --confirm $tester"
 say ""
 
@@ -862,11 +873,62 @@ say ""
 
 # ------------------------------------------------------------------ proof 8
 
+say "Proof 8: a user builds and runs containers with no root"
+check "the box has no Docker daemon and no docker group, and the test user is in no group that gives root" as_tester \
+  '! getent group docker && ! pgrep -x dockerd && ! id -nG | grep -qwE "sudo|docker|root"'
+check "nothing of Podman's runs for a user who has started no container, and their socket is waiting" as_user tbload1 \
+  '! pgrep -u "$USER" -x "podman|conmon|catatonit" && systemctl --user is-active podman.socket'
+as_tester 'docker run --rm alpine echo hello' > "$WORK/docker-out" 2> "$WORK/docker-err" || true
+check "docker runs a container from an image named the short way, pulled from Docker Hub with no question" grep -qx hello "$WORK/docker-out"
+check_not "and says nothing about what runs it" grep -qi "emulate\|podman" "$WORK/docker-err"
+check "data a container writes to a named volume is read back by a new container" as_tester '
+  docker run --rm -v tbverify:/d alpine sh -c "echo kept > /d/known && touch /d/owned && chown 1000:1000 /d/owned" &&
+  [ "$(docker run --rm -v tbverify:/d alpine cat /d/known)" = kept ]'
+check "the volume is in the home, and images are in the user's place outside it" as_tester '
+  [ "$(cat ~/.local/share/containers/volumes/tbverify/_data/known)" = kept ] &&
+  docker info --format "{{.Store.GraphRoot}}" | grep -qx "/data/containers/$USER/storage" &&
+  [ -d /data/containers/$USER/storage/overlay ]'
+check "an image is built from a Dockerfile and run" as_tester '
+  mkdir -p ~/tbverify-image && cd ~/tbverify-image &&
+  printf "FROM alpine\nRUN echo built > /built\nCMD [\"cat\", \"/built\"]\n" > Dockerfile &&
+  docker build -q -t tbverify-image . && [ "$(docker run --rm tbverify-image)" = built ]'
+check "docker compose runs a compose file as written, against the user's own socket, and takes it down" as_tester '
+  mkdir -p ~/tbverify-compose && cd ~/tbverify-compose &&
+  printf "%s\n" "services:" "  one:" "    image: alpine" "    command: [\"sh\", \"-c\", \"echo composed > /d/composed\"]" "    volumes:" "      - tbverify:/d" \
+    "volumes:" "  tbverify:" "    external: true" > compose.yaml &&
+  docker compose up > /dev/null 2>&1 && docker compose down > /dev/null 2>&1 &&
+  [ "$(docker run --rm -v tbverify:/d alpine cat /d/composed)" = composed ]'
+check "registry sign-ins are kept in the home, where docker compose reads them too" as_tester \
+  '[ "$REGISTRY_AUTH_FILE" = "$HOME/.docker/config.json" ] && [ "$DOCKER_HOST" = "unix://$XDG_RUNTIME_DIR/podman/podman.sock" ]'
+# A container that is always on, as the skill has it: a Podman unit file.
+check "a container set to be always on runs under the user's own systemd" as_tester '
+  mkdir -p ~/.config/containers/systemd &&
+  printf "%s\n" "[Container]" "Image=docker.io/library/alpine:latest" "Exec=sleep infinity" "Volume=tbverify:/d" \
+    "[Service]" "Restart=always" "TimeoutStartSec=900" "[Install]" "WantedBy=default.target" > ~/.config/containers/systemd/tbverify.container &&
+  systemctl --user daemon-reload && systemctl --user start tbverify.service &&
+  [ "$(docker exec systemd-tbverify cat /d/known)" = kept ]'
+check "it is counted in its owner's memory and cores" as_tester \
+  'grep -q "/user.slice/user-$(id -u).slice/" /proc/$(docker inspect systemd-tbverify --format "{{.State.Pid}}")/cgroup'
+check "another user sees none of it: not the containers, the images, the volumes or the place" as_user tbload1 "
+  [ -z \"\$(docker ps -aq)\" ] && [ -z \"\$(docker images -q)\" ] &&
+  ! ls /data/containers/$tester && ! ls /home/$tester && ! ls /run/user/\$(id -u $tester)"
+check "one quota covers the test user's home and their place together, and volumes made now are in the home" containers_in_order "$tester"
+check "status says what the test user's place holds and that a container runs" eval \
+  'grep -Eq "^$tester  *images and containers [0-9.]+[KMG]iB, outside the backup; running: 1$" <<< "$(output box_sudo team-box-status)"'
+say ""
+
+# ------------------------------------------------------------------ proof 9
+
 if [ "${OPT_skip_rebuild:-}" = yes ]; then
-  say "Proof 8: left out, as asked"
+  say "Proof 9: left out, as asked"
 else
-  say "Proof 8: the machine is destroyed and the box restored from the account alone"
+  say "Proof 9: the machine is destroyed and the box restored from the account alone"
   uid_before=$(as_tester 'id -u')
+  # shellcheck disable=SC2034 # read inside eval
+  subids_before=$(box_sudo "grep -h ^$tester: /etc/subuid /etc/subgid")
+  # A file in the volume that belongs to one of the user's sub-user-ids.
+  # shellcheck disable=SC2034 # read inside eval
+  volume_owner_before=$(as_tester 'stat -c %u:%g ~/.local/share/containers/volumes/tbverify/_data/owned')
   # An invite left pending, which the rebuild must end.
   # shellcheck disable=SC2034 # read inside eval
   pending=$(invite)
@@ -926,6 +988,15 @@ else
   check "a user who was locked is still locked: their home is back, and nothing of theirs is running or set to start" box_sudo \
     "sh -c '[ -f /home/tbload1/.config/systemd/user/tbverify.service ] && ! pgrep -u tbload1 && [ ! -e /var/lib/systemd/linger/tbload1 ]'"
   check "and status lists them as locked" eval 'grep -q "^tbload1 .*locked" <<< "$(output box_sudo team-box-status)"'
+  check "the sub-user-ids are the same, and a volume's files have the owner they had" eval \
+    '[ "$(box_sudo "grep -h ^$tester: /etc/subuid /etc/subgid")" = "$subids_before" ] &&
+     [ "$(as_tester "stat -c %u:%g ~/.local/share/containers/volumes/tbverify/_data/owned")" = "$volume_owner_before" ] &&
+     [ "${volume_owner_before%%:*}" -gt 65536 ]'
+  check "each user's place for containers is back, empty of all but what ran since, under their quota, with its links into the home" eval \
+    'containers_in_order "$tester" && containers_in_order tbload1'
+  check "the always-on container pulled its image again and runs with its volume's data, and nobody started it" as_tester '
+    for _ in $(seq 60); do docker exec systemd-tbverify true 2> /dev/null && break; sleep 5; done
+    [ "$(docker exec systemd-tbverify cat /d/known)" = kept ]'
   if [ "$serves" = yes ]; then
     check "the test user's page is served again at their name, and nobody started their server" web_is 200 "$site" known.html one
     check "with the certificate the box had before, so no new one was asked for" [ "$(certificate)" = "$certificate_before" ]

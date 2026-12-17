@@ -273,27 +273,123 @@ print(', '.join(f'{user} {n}' for user, n in sorted(count.items())))
 PY
 }
 
+# ---------------------------------------------------------------- containers
+#
+# Each person has a place of their own for containers on the data volume,
+# outside the home: a subvolume only they can enter, in no snapshot and no
+# backup. Podman keeps images, containers and its own database there. Named
+# volumes and secrets are in the home, reached from the place by two links.
+
+PLACES=$DATA/containers
+
+# Make a person's place, or put one that exists in order. The folders and
+# links inside are made as the person, so root writes nothing where they can.
+make_place() {
+  local name=$1 place=$PLACES/$1
+  install -d -m 755 "$PLACES"
+  [ -d "$place" ] || btrfs subvolume create "$place" >/dev/null
+  chown "$name:$(id -gn "$name")" "$place"
+  chmod 700 "$place"
+  runuser -u "$name" -- /bin/sh /opt/team-box/containers/place.sh
+}
+
+# After a home was swapped for another: have Podman forget, the next time
+# the person's systemd starts, each volume whose folder the home in place
+# does not hold.
+check_volumes() {
+  [ -d "$PLACES/$1" ] || return 0
+  runuser -u "$1" -- touch "$PLACES/$1/check-volumes"
+}
+
+# Whether the two links from a person's place lead into their home.
+place_in_order() {
+  local name=$1 kind
+  for kind in volumes secrets; do
+    [ "$(readlink "$PLACES/$name/storage/$kind" 2>/dev/null)" = "/home/$name/.local/share/containers/$kind" ] || return 1
+    [ -d "$HOMES/$name/.local/share/containers/$kind" ] || return 1
+  done
+}
+
+# How many containers a person has running, by the kernel's own groups, so
+# no command of Podman's is run as them.
+containers_running() {
+  local uid
+  uid=$(id -u "$1")
+  # No such folder when nothing of theirs runs: a locked user's, for one.
+  { find "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service" -type d \
+    \( -name 'libpod-payload-*' -o -regex '.*/libpod-[0-9a-f]+\.scope' \) 2>/dev/null || true; } | wc -l
+}
+
+# ------------------------------------------------------------------- quotas
+#
+# A person's quota is one limit over their home and their place for
+# containers together: a group, numbered by their user number, that both
+# subvolumes are members of. A home made again by a restore is a new
+# subvolume and joins the group again; the home it replaced leaves it, so
+# what is kept aside does not count against its owner.
+
+quota_group() {
+  echo "1/$(id -u "$1")"
+}
+
+# The id btrfs knows a subvolume by.
+subvolume_id() {
+  btrfs inspect-internal rootid "$1"
+}
+
+# Put a person's home and place in their group, making the group first.
+# Anything else of theirs still in the group, such as a home kept aside,
+# leaves it.
+join_quota_group() {
+  local name=$1 group member wanted=" "
+  group=$(quota_group "$name")
+  btrfs qgroup show "$DATA" | awk -v g="$group" '$1 == g { found = 1 } END { exit !found }' ||
+    btrfs qgroup create "$group" "$DATA"
+  for member in "$HOMES/$name" "$PLACES/$name"; do
+    [ -d "$member" ] || continue
+    wanted+="0/$(subvolume_id "$member") "
+  done
+  for member in $(btrfs qgroup show -c "$DATA" | awk -v g="$group" '$1 == g { gsub(",", " ", $4); print $4 }'); do
+    [[ "$member" == 0/* ]] || continue
+    [[ "$wanted" == *" $member "* ]] || btrfs qgroup remove "$member" "$group" "$DATA"
+  done
+  for member in $wanted; do
+    btrfs qgroup show -p "$DATA" | awk -v m="$member" -v g="$group" '$1 == m && index("," $4 ",", "," g ",") { found = 1 } END { exit !found }' ||
+      btrfs qgroup assign "$member" "$group" "$DATA" >/dev/null
+  done
+}
+
+# Whether a person's home and place are both in their group, and nothing
+# else of theirs is.
+quota_group_whole() {
+  local name=$1 members
+  members=$(btrfs qgroup show -c "$DATA" | awk -v g="$(quota_group "$name")" '$1 == g { print $4 }' | tr ',' '\n' | sort | tr '\n' ' ')
+  [ "$members" = "$(printf '%s\n' "0/$(subvolume_id "$HOMES/$name")" "0/$(subvolume_id "$PLACES/$name")" | sort | tr '\n' ' ')" ]
+}
+
 quota_of() {
   awk -v u="$1" '$1 == u { print $2 }' "$STATE/quotas"
 }
 
-# Record a user's quota and apply it to their home. "none" means no limit.
+# Record a user's quota and apply it to their group. "none" means no limit.
 set_quota() {
   local name=$1 size=$2
   valid_quota "$size" || die "a quota is a number followed by K, M, G or T, such as 20G, or the word none"
   grep -v "^$name " "$STATE/quotas" > "$STATE/quotas.new" || true
   echo "$name $size" >> "$STATE/quotas.new"
   mv "$STATE/quotas.new" "$STATE/quotas"
-  btrfs qgroup limit "$size" "$HOMES/$name"
+  join_quota_group "$name"
+  btrfs qgroup limit "$size" "$(quota_group "$name")" "$DATA"
 }
 
 # Give every user their recorded quota again. A home that was recreated is a
-# new subvolume and starts without one.
+# new subvolume, outside its owner's group until it is put there.
 apply_quotas() {
   local name size
   while read -r name size; do
     [ -d "$HOMES/$name" ] || continue
-    btrfs qgroup limit "$size" "$HOMES/$name"
+    join_quota_group "$name"
+    btrfs qgroup limit "$size" "$(quota_group "$name")" "$DATA"
   done < "$STATE/quotas"
 }
 

@@ -22,6 +22,8 @@ Both run every hour. Anything older than two hours is marked OVERDUE.
 
 - Under DATABASES, when there are any: each user who has a PostgreSQL database of their own, and whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice and needs nothing done.
 
+- Under CONTAINERS, when anyone uses them: how much each user's images and containers take, outside the backup and inside their quota, and how many containers they have running. A warning names a user whose volumes would be made outside their home, and so outside the backup: [docs/containers.md](../docs/containers.md) says how that comes about, and the data there is the user's to move.
+
 - Under WEB PAGES: whether the box serves web pages. If it does: the address each user has, whether the front door is running, the certificate's last day, whether the sign-in service answers and how many browsers each user has signed in, and each user who has set a web server up, with whether it is running. A user turns theirs on and off themselves, so "stopped" is their choice.
 
 Under MEMORY AND CORES, over the period:

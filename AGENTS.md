@@ -1,8 +1,8 @@
 # team-box
 
-A repo an agent follows to stand up, operate and restore a multi-user Linux box on AWS, with point-in-time backup of every home and of the folder the team shares, the machine shared between its users under a ceiling each, the programs people and their agents connect with, and a database and a web server each user can turn on for themselves, with pages they can keep for the box's users. An admin clones it, points an agent at it and answers a few questions.
+A repo an agent follows to stand up, operate and restore a multi-user Linux box on AWS, with point-in-time backup of every home and of the folder the team shares, the machine shared between its users under a ceiling each, the programs people and their agents connect with, a database and a web server each user can turn on for themselves, with pages they can keep for the box's users, and containers each user can build and run with no root. An admin clones it, points an agent at it and answers a few questions.
 
-Its one function is that. Other AWS setups do not belong in it, and neither does what a team does on the box: the box gives the team a folder, the programs, and a database and a web address each, and what goes in them is theirs.
+Its one function is that. Other AWS setups do not belong in it, and neither does what a team does on the box: the box gives the team a folder, the programs, and a database, a web address and containers each, and what goes in them is theirs.
 
 ## Where to find the details
 
@@ -35,6 +35,7 @@ Everything else, in `docs/` but for the plan of a build:
 - [docs/database.md](docs/database.md): the PostgreSQL cluster each user can run, and how it is backed up and restored.
 - [docs/web.md](docs/web.md): the web server each user can run, the front door on ports 80 and 443, the name each user has, and the certificate.
 - [docs/web-sign-in.md](docs/web-sign-in.md): how a user signs a browser in to the box's web pages, the service the front door asks, the cookies, and how a page is kept for the box's users.
+- [docs/containers.md](docs/containers.md): the containers each user can build and run, with Podman under the `docker` commands, where images and volumes are kept, and what is backed up.
 - [docs/access.md](docs/access.md): signing in, invites and locking a user.
 - [docs/restore.md](docs/restore.md): restoring, moving to another size and destroying.
 - [docs/not-built.md](docs/not-built.md): what is not built, and what was tried and dropped.

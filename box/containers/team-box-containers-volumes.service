@@ -1,0 +1,17 @@
+# Installed by the build as /etc/systemd/user/team-box-containers-volumes.service
+# and turned on for everyone. After a restore of a person's home, Podman
+# forgets each volume the home in place does not hold; restore-user leaves
+# the file that asks for it. It waits for the person's systemd to be up,
+# since Podman needs it. docs/containers.md has the rule.
+
+[Unit]
+Description=team-box: forget the volumes a restored home does not hold
+After=basic.target team-box-containers.service
+ConditionPathExists=/data/containers/%u/check-volumes
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/team-box/containers/place.sh volumes
+
+[Install]
+WantedBy=default.target

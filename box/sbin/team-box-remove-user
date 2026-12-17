@@ -23,12 +23,21 @@ unmark_locked "$name"
 loginctl disable-linger "$name" 2>/dev/null || true
 pkill -KILL -u "$name" || true
 sleep 1
+group=$(quota_group "$name")
 userdel "$name"
 getent group "$name" >/dev/null && groupdel "$name"
 
-for dir in "$SNAPSHOTS/$name"/*/ "$REPLACED/$name".*/ "$RESTORING/$name"/ "$HOMES/$name"/; do
+# The home and the place leave the quota group first: a deleted subvolume
+# stays a member until the filesystem has cleaned it up, and a group with a
+# member cannot be destroyed. A group left behind would be taken up, limit
+# and all, by the next user given this user number.
+for dir in "$HOMES/$name" "$PLACES/$name"; do
+  [ -d "$dir" ] && btrfs qgroup remove "0/$(subvolume_id "$dir")" "$group" "$DATA" 2>/dev/null || true
+done
+for dir in "$SNAPSHOTS/$name"/*/ "$REPLACED/$name".*/ "$RESTORING/$name"/ "$HOMES/$name"/ "$PLACES/$name"/; do
   [ -d "$dir" ] && btrfs subvolume delete "$dir" >/dev/null
 done
+btrfs qgroup destroy "$group" "$DATA" 2>/dev/null || true
 rm -rf "${SNAPSHOTS:?}/$name" "${VAR:?}/usage/$name"
 grep -v "^$name " "$STATE/quotas" > "$STATE/quotas.new" || true
 mv "$STATE/quotas.new" "$STATE/quotas"
