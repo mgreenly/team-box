@@ -189,6 +189,8 @@ and in `shop.container`, `Image=shop.build`. The Dockerfile is `~/projects/shop/
 
 ## A container on the web
 
+**First find out whether this computer serves web pages at all:** run `team-box-web status`. When it says "this computer serves no web pages", nothing in this section applies: there is no web address, no nginx of the user's own, and no sign-in header. A container there is reached from this computer by a published port, and from the user's own computer through an SSH tunnel: see "Published ports". Everything else in this skill is the same on such a computer.
+
 The user's own web server, nginx, passes requests for a path to the container. Read the `team-box-web` skill's "Run an app" first: this is the same thing with the program in a container, and the address, the nginx lines and the checks are the same.
 
 **The container listens on a Unix socket in a folder shared with it, never on a published port.** *Why:* a published port can be reached by every user of this computer, going around the front door and the user's nginx, and two users can pick the same port. The runtime folder can be opened by its owner alone.
